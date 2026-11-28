@@ -120,6 +120,7 @@ jobs:
             echo "| Dropbear 2019.78 (Hardened Static) | Linux arm64 | \`dropbear-2019.78-linux-arm64.tar.gz\` | \`dropbear-2019.78-linux-arm64.sha256\` |"
             echo "| SlowDNS (dnstt-server Static) | Linux amd64 | \`dnstt-server-linux-amd64.tar.gz\` | \`dnstt-server-linux-amd64.sha256\` |"
             echo "| SlowDNS (dnstt-server Static) | Linux arm64 | \`dnstt-server-linux-arm64.tar.gz\` | \`dnstt-server-linux-arm64.sha256\` |"
+            echo "| SlowDNS (ePro Dev Core) | Linux amd64 | \`slowdns-epro-linux-amd64.tar.gz\` | \`slowdns-epro-linux-amd64.sha256\` |"
           } > release-body.md
 
           mkdir -p release-meta
@@ -322,8 +323,12 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Merge Checksums
+      - name: Include Bundled ePro SlowDNS Core & Merge Checksums
         run: |
+          if [[ -f bin/slowdns-epro-linux-amd64.tar.gz && -f bin/slowdns-epro-linux-amd64.sha256 ]]; then
+            cp -f bin/slowdns-epro-linux-amd64.tar.gz release-assets/
+            cp -f bin/slowdns-epro-linux-amd64.sha256 release-assets/
+          fi
           find release-assets -name "*.sha256" -exec cat {} \; \
             | sort -u > release-assets/checksums.txt
           cat release-assets/checksums.txt

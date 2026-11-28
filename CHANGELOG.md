@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [5.6.4] - 2026-11-28
+
+Dual SlowDNS Core Selector (Core Build Sendiri DNSTT vs ePro Dev Core): **Release 5.6.4**.
+
+### Added
+- **Dual SlowDNS Core Selector (`slowdns` & `menu-slowdns`)**:
+  - Interactive and CLI core selection during `slowdns install` (`dnstt` / `epro`) and zero-downtime `slowdns switch-core` that preserves `/etc/slowdns/server.key`, `/etc/slowdns/server.pub`, and `/etc/slowdns/nameserver`.
+  - Bundled SHA-256-verified **ePro Dev SlowDNS core** (`bin/slowdns-epro-linux-amd64.tar.gz`) with `-record-type auto` support for HTTP Custom modes (`TXT`, `NULL`, `ST`, `FT`, `RX`, `VX`).
+  - Updated `menu-slowdns` to display active core and added option `5) Switch SlowDNS Core`, plus `slowdns*` process matching in `cek-ssh`.
+
 ## [5.6.3] - 2026-11-15
 
 Enterprise Real-time Telegram Notifications, 15-Minute Auto-Unban Engine, and High-Concurrency Burst Hardening: **Release 5.6.3**.
