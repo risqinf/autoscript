@@ -207,7 +207,7 @@ if [[ -n "$SS_SNAPSHOT" ]]; then
             fi
             [[ -z "$cip" ]] && cip="SSL/TLS Client"
             ;;
-          dnstt*|dns-server*)
+          dnstt*|dns-server*|slowdns*)
             proto_label="SlowDNS (DNSTT)"
             cip="DNS Tunnel"
             ;;

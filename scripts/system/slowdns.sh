@@ -13,9 +13,27 @@ SLOWDNS_DIR="/etc/slowdns"
 SLOWDNS_KEY="${SLOWDNS_DIR}/server.key"
 SLOWDNS_PUB="${SLOWDNS_DIR}/server.pub"
 SLOWDNS_NS="${SLOWDNS_DIR}/nameserver"
+SLOWDNS_CORE_FILE="${SLOWDNS_DIR}/core"
 SLOWDNS_BIN="/usr/local/bin/dnstt-server"
 SLOWDNS_SERVICE="/etc/systemd/system/slowdns.service"
 SLOWDNS_GIT_URL="https://www.bamsoftware.com/git/dnstt.git"
+
+# Normalize active SlowDNS core identifier ("epro" or "dnstt")
+slowdns_get_core() {
+  local c
+  c=$(cat "$SLOWDNS_CORE_FILE" 2>/dev/null | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  case "$c" in
+    epro) echo "epro" ;;
+    *)    echo "dnstt" ;;
+  esac
+}
+
+slowdns_core_label() {
+  case "$(slowdns_get_core)" in
+    epro) echo "ePro Dev Core (HTTP Custom: TXT/NULL/ST/FT/RX/VX)" ;;
+    *)    echo "Core Build Sendiri (Official DNSTT)" ;;
+  esac
+}
 
 # Check if SlowDNS binary & keys are installed
 slowdns_is_installed() {
@@ -84,9 +102,17 @@ slowdns_setup_service() {
     return 1
   fi
 
+  local active_core exec_cmd
+  active_core=$(slowdns_get_core)
+  if [[ "$active_core" == "epro" ]]; then
+    exec_cmd="${SLOWDNS_BIN} -udp :5300 -record-type auto -privkey-file ${SLOWDNS_KEY} ${ns} 127.0.0.1:109"
+  else
+    exec_cmd="${SLOWDNS_BIN} -udp :5300 -privkey-file ${SLOWDNS_KEY} ${ns} 127.0.0.1:109"
+  fi
+
   cat > "$SLOWDNS_SERVICE" <<EOF
 [Unit]
-Description=SlowDNS (DNSTT) Tunnel Server
+Description=SlowDNS Tunnel Server (${active_core^^})
 After=network.target dropbear.service
 Documentation=https://github.com/risqinf/autoscript
 StartLimitIntervalSec=0
@@ -97,7 +123,7 @@ User=root
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
-ExecStart=${SLOWDNS_BIN} -udp :5300 -privkey-file ${SLOWDNS_KEY} ${ns} 127.0.0.1:109
+ExecStart=${exec_cmd}
 Restart=always
 RestartSec=1s
 LimitNOFILE=1048576
@@ -116,71 +142,123 @@ EOF
   systemctl enable slowdns >/dev/null 2>&1
 }
 
-# Install SlowDNS core
-slowdns_install() {
-  ui_header "SLOWDNS (DNSTT) INSTALLATION"
-  info "Preparing SlowDNS (DNSTT) Server..."
+# Prompt user to choose SlowDNS core ("epro" or "dnstt")
+slowdns_prompt_core() {
+  local arg_core="${1:-}"
+  arg_core=$(echo "$arg_core" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  if [[ "$arg_core" == "epro" || "$arg_core" == "dnstt" ]]; then
+    echo "$arg_core"
+    return 0
+  fi
 
-  mkdir -p "$SLOWDNS_DIR"
-  chmod 700 "$SLOWDNS_DIR"
+  echo "" >&2
+  echo -e " ${WHITE}Select SlowDNS Server Core:${NC}" >&2
+  echo -e "   ${CYAN}1)${NC} Core Build Sendiri ${GRAY}(Official DNSTT - amd64 & arm64)${NC}" >&2
+  echo -e "   ${CYAN}2)${NC} ePro Dev Core      ${GRAY}(HTTP Custom TXT/NULL/ST/FT/RX/VX - amd64)${NC}" >&2
+  echo -ne "   ${CYAN}Select core [1-2, Default: 1] : ${NC}" >&2
+  local c_opt
+  read -r c_opt
+  case "$c_opt" in
+    2|epro|ePro) echo "epro" ;;
+    *)           echo "dnstt" ;;
+  esac
+}
 
-  # 1. Try prebuilt SHA-256-verified dnstt-server binary first (zero Go compile needed on VPS)
-  if [[ ! -x "$SLOWDNS_BIN" ]]; then
-    local arch_label=""
-    case "$(uname -m)" in
-      x86_64|amd64)  arch_label="linux-amd64" ;;
-      aarch64|arm64) arch_label="linux-arm64" ;;
-    esac
+# Shared helper to install a SHA-256-verified prebuilt archive into $SLOWDNS_BIN
+_slowdns_fetch_verified_archive() {
+  local arc_name="$1"
+  local sha_name="$2"
+  local bin_inside="$3"
+  local label="$4"
 
-    if [[ -n "$arch_label" ]]; then
-      local arc_name="dnstt-server-${arch_label}.tar.gz"
-      local sha_name="dnstt-server-${arch_label}.sha256"
-      local pre_tmp
-      pre_tmp="$(mktemp -d /tmp/dnstt-prebuilt.XXXXXX)"
-      chmod 700 "$pre_tmp"
+  local pre_tmp
+  pre_tmp="$(mktemp -d /tmp/slowdns-prebuilt.XXXXXX)"
+  chmod 700 "$pre_tmp"
 
-      local -a sources=(
-        "/usr/local/share/autoscript/bin/${arc_name}|/usr/local/share/autoscript/bin/${sha_name}"
-        "https://github.com/risqinf/autoscript/releases/latest/download/${arc_name}|https://github.com/risqinf/autoscript/releases/latest/download/${sha_name}"
-        "https://raw.githubusercontent.com/risqinf/autoscript/main/bin/${arc_name}|https://raw.githubusercontent.com/risqinf/autoscript/main/bin/${sha_name}"
-      )
+  local -a sources=(
+    "/usr/local/share/autoscript/bin/${arc_name}|/usr/local/share/autoscript/bin/${sha_name}"
+    "https://github.com/risqinf/autoscript/releases/latest/download/${arc_name}|https://github.com/risqinf/autoscript/releases/latest/download/${sha_name}"
+    "https://raw.githubusercontent.com/risqinf/autoscript/main/bin/${arc_name}|https://raw.githubusercontent.com/risqinf/autoscript/main/bin/${sha_name}"
+  )
 
-      local pair s_arc s_sha exp_h act_h
-      for pair in "${sources[@]}"; do
-        s_arc="${pair%%|*}"
-        s_sha="${pair#*|}"
-        rm -f "${pre_tmp}/${arc_name}" "${pre_tmp}/${sha_name}"
-        if [[ "$s_arc" == http* ]]; then
-          info "Downloading prebuilt SlowDNS binary (${arch_label})..."
-          curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 \
-            -o "${pre_tmp}/${arc_name}" "$s_arc" 2>/dev/null || continue
-          curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
-            -o "${pre_tmp}/${sha_name}" "$s_sha" 2>/dev/null || continue
-        else
-          [[ -s "$s_arc" && -s "$s_sha" ]] || continue
-          cp -f "$s_arc" "${pre_tmp}/${arc_name}"
-          cp -f "$s_sha" "${pre_tmp}/${sha_name}"
-        fi
+  local installed=0
+  local pair s_arc s_sha exp_h act_h
+  for pair in "${sources[@]}"; do
+    s_arc="${pair%%|*}"
+    s_sha="${pair#*|}"
+    rm -f "${pre_tmp}/${arc_name}" "${pre_tmp}/${sha_name}" "${pre_tmp}/extract"/* 2>/dev/null || true
+    if [[ "$s_arc" == http* ]]; then
+      info "Downloading ${label} (${arc_name})..."
+      curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 \
+        -o "${pre_tmp}/${arc_name}" "$s_arc" 2>/dev/null || continue
+      curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+        -o "${pre_tmp}/${sha_name}" "$s_sha" 2>/dev/null || continue
+    else
+      [[ -s "$s_arc" && -s "$s_sha" ]] || continue
+      cp -f "$s_arc" "${pre_tmp}/${arc_name}"
+      cp -f "$s_sha" "${pre_tmp}/${sha_name}"
+    fi
 
-        exp_h=$(awk '{print $1; exit}' "${pre_tmp}/${sha_name}" | tr -d '[:space:]')
-        act_h=$(sha256sum "${pre_tmp}/${arc_name}" | awk '{print $1}')
-        if [[ -n "$exp_h" && "$exp_h" == "$act_h" ]]; then
-          mkdir -p "${pre_tmp}/extract"
-          if tar -xzf "${pre_tmp}/${arc_name}" -C "${pre_tmp}/extract" 2>/dev/null && \
-             (cd "${pre_tmp}/extract" && [[ -s SHA256SUMS ]] && sha256sum -c SHA256SUMS >/dev/null 2>&1) && \
-             [[ -f "${pre_tmp}/extract/dnstt-server" ]]; then
-            install -m 0755 "${pre_tmp}/extract/dnstt-server" "$SLOWDNS_BIN"
-            ok "Prebuilt dnstt-server SHA-256 verified & installed instantly."
-            break
-          fi
-        fi
-      done
-      rm -rf "$pre_tmp"
+    exp_h=$(awk '{print $1; exit}' "${pre_tmp}/${sha_name}" | tr -d '[:space:]')
+    act_h=$(sha256sum "${pre_tmp}/${arc_name}" | awk '{print $1}')
+    if [[ -n "$exp_h" && "$exp_h" == "$act_h" ]]; then
+      mkdir -p "${pre_tmp}/extract"
+      if tar -xzf "${pre_tmp}/${arc_name}" -C "${pre_tmp}/extract" 2>/dev/null && \
+         (cd "${pre_tmp}/extract" && [[ -s SHA256SUMS ]] && sha256sum -c SHA256SUMS >/dev/null 2>&1) && \
+         [[ -f "${pre_tmp}/extract/${bin_inside}" ]]; then
+        install -m 0755 "${pre_tmp}/extract/${bin_inside}" "$SLOWDNS_BIN"
+        ok "${label} SHA-256 verified & installed."
+        installed=1
+        break
+      fi
+    fi
+  done
+
+  rm -rf "$pre_tmp"
+  [[ "$installed" -eq 1 ]]
+}
+
+# Install binary for the requested core ("epro" or "dnstt")
+slowdns_install_core_binary() {
+  local core="$1"
+  local arch_label=""
+  case "$(uname -m)" in
+    x86_64|amd64)  arch_label="linux-amd64" ;;
+    aarch64|arm64) arch_label="linux-arm64" ;;
+  esac
+
+  if [[ "$core" == "epro" ]]; then
+    if [[ "$arch_label" != "linux-amd64" ]]; then
+      err "ePro Dev prebuilt SlowDNS core only supports x86_64 (linux-amd64). Current arch: $(uname -m)."
+      return 1
+    fi
+    _slowdns_fetch_verified_archive \
+      "slowdns-epro-linux-amd64.tar.gz" \
+      "slowdns-epro-linux-amd64.sha256" \
+      "slowdns" \
+      "SlowDNS ePro Dev Core" || {
+        err "Failed to install SlowDNS ePro Dev Core."
+        return 1
+      }
+    echo "epro" > "$SLOWDNS_CORE_FILE"
+    chmod 644 "$SLOWDNS_CORE_FILE"
+    ln -sf "$SLOWDNS_BIN" /usr/sbin/dns-server 2>/dev/null || true
+    return 0
+  fi
+
+  # Core Build Sendiri (Official DNSTT): prebuilt verified archive first, source build fallback
+  local dnstt_ok=0
+  if [[ -n "$arch_label" ]]; then
+    if _slowdns_fetch_verified_archive \
+         "dnstt-server-${arch_label}.tar.gz" \
+         "dnstt-server-${arch_label}.sha256" \
+         "dnstt-server" \
+         "Core Build Sendiri (dnstt-server ${arch_label})"; then
+      dnstt_ok=1
     fi
   fi
 
-  # Fallback: compile from official source if prebuilt binary was unavailable
-  if [[ ! -x "$SLOWDNS_BIN" ]]; then
+  if [[ "$dnstt_ok" -eq 0 ]]; then
     if ! command -v go &>/dev/null || ! command -v git &>/dev/null; then
       info "Installing Go compiler & Git from Enterprise Linux repository..."
       dnf install -y golang git >/dev/null 2>&1 || true
@@ -201,18 +279,36 @@ slowdns_install() {
         CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$SLOWDNS_BIN"
       )
       chmod 755 "$SLOWDNS_BIN" 2>/dev/null || true
+      [[ -x "$SLOWDNS_BIN" ]] && dnstt_ok=1
     fi
     rm -rf "$build_tmp"
-
-    if [[ ! -x "$SLOWDNS_BIN" ]]; then
-      err "Failed to build dnstt-server from official source. Check internet access."
-      return 1
-    fi
-    ok "dnstt-server compiled and verified from source."
   fi
 
-  # Symlink to /usr/sbin/dns-server for backward compatibility with legacy scripts
+  if [[ "$dnstt_ok" -eq 0 || ! -x "$SLOWDNS_BIN" ]]; then
+    err "Failed to build dnstt-server from official source. Check internet access."
+    return 1
+  fi
+
+  echo "dnstt" > "$SLOWDNS_CORE_FILE"
+  chmod 644 "$SLOWDNS_CORE_FILE"
   ln -sf "$SLOWDNS_BIN" /usr/sbin/dns-server 2>/dev/null || true
+  ok "Core Build Sendiri (dnstt-server) ready."
+}
+
+# Install SlowDNS core
+slowdns_install() {
+  local req_core="${1:-}"
+  ui_header "SLOWDNS (DNSTT) INSTALLATION"
+  info "Preparing SlowDNS Server..."
+
+  mkdir -p "$SLOWDNS_DIR"
+  chmod 700 "$SLOWDNS_DIR"
+
+  local chosen_core
+  chosen_core=$(slowdns_prompt_core "$req_core")
+  info "Selected core: ${chosen_core}"
+
+  slowdns_install_core_binary "$chosen_core" || return 1
 
   # 2. Key generation
   if [[ ! -s "$SLOWDNS_KEY" || ! -s "$SLOWDNS_PUB" ]]; then
@@ -366,14 +462,44 @@ slowdns_regen_key() {
   echo -e " Public Key : ${GREEN}$(cat "$SLOWDNS_PUB" 2>/dev/null)${NC}"
 }
 
+# Switch SlowDNS core cleanly while preserving keys & nameserver
+slowdns_switch_core() {
+  if [[ ! -f "$SLOWDNS_NS" || ! -f "$SLOWDNS_KEY" ]]; then
+    warn "SlowDNS is not installed yet. Running full installation..."
+    slowdns_install "${1:-}"
+    return $?
+  fi
+
+  ui_header "SWITCH SLOWDNS CORE"
+  echo -e " Active Core : ${CYAN}$(slowdns_core_label)${NC}"
+  local chosen_core
+  chosen_core=$(slowdns_prompt_core "${1:-}")
+
+  systemctl stop slowdns >/dev/null 2>&1 || true
+  if ! slowdns_install_core_binary "$chosen_core"; then
+    systemctl start slowdns >/dev/null 2>&1 || true
+    return 1
+  fi
+  slowdns_setup_service || return 1
+  slowdns_apply_firewall
+  systemctl restart slowdns
+  if svc_active slowdns; then
+    ok "Switched SlowDNS core to: $(slowdns_core_label)"
+  else
+    warn "Core switched, but slowdns service failed to start. Check: journalctl -u slowdns"
+  fi
+}
+
 # Display detailed info
 slowdns_info() {
   local status_badge; status_badge=$(svc_badge slowdns)
   local ns; ns=$(cat "$SLOWDNS_NS" 2>/dev/null || echo "(not set)")
   local pub; pub=$(cat "$SLOWDNS_PUB" 2>/dev/null || echo "(not generated)")
+  local core_lbl; core_lbl=$(slowdns_core_label)
 
   ui_header "SLOWDNS (DNSTT) INFORMATION"
   ui_status "Service " "$status_badge"
+  ui_kv "Core" "${core_lbl}"
   ui_kv "Port" "53 / 5300 UDP"
   ui_kv "Forward" "Dropbear SSH (127.0.0.1:109)"
   ui_kv "Nameserver" "${ns}"
@@ -383,8 +509,9 @@ slowdns_info() {
 
 # CLI dispatcher
 case "${1:-}" in
-  install)   slowdns_install ;;
-  uninstall) slowdns_uninstall ;;
+  install)     slowdns_install "${2:-}" ;;
+  switch-core|core) slowdns_switch_core "${2:-}" ;;
+  uninstall)   slowdns_uninstall ;;
   start)     slowdns_start ;;
   stop)      slowdns_stop ;;
   restart)   slowdns_restart ;;

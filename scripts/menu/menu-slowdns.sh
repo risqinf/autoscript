@@ -20,7 +20,12 @@ menu_slowdns() {
   local pub; pub=$(cat /etc/slowdns/server.pub 2>/dev/null)
   [[ -z "$pub" ]] && pub="${YELLOW}(not generated)${NC}"
 
+  local core_id; core_id=$(cat /etc/slowdns/core 2>/dev/null | tr -d '[:space:]')
+  local core_disp="Core Build Sendiri (Official DNSTT)"
+  [[ "$core_id" == "epro" ]] && core_disp="ePro Dev Core (HTTP Custom)"
+
   ui_status "SlowDNS Status" "$status_badge"
+  ui_kv "Active Core" "$core_disp"
   ui_kv "Nameserver" "$ns"
   ui_kv "Public Key" "$pub"
   ui_kv "Port" "53 / 5300 UDP"
@@ -31,13 +36,14 @@ menu_slowdns() {
   ui_opt 2 "Stop SlowDNS"
   ui_opt 3 "Change Nameserver"
   ui_opt 4 "Regenerate Keypair"
-  ui_opt 5 "Install / Reinstall SlowDNS"
-  ui_opt 6 "Uninstall SlowDNS"
+  ui_opt 5 "Switch SlowDNS Core (ePro Dev / Build Sendiri)"
+  ui_opt 6 "Install / Reinstall SlowDNS"
+  ui_opt 7 "Uninstall SlowDNS"
   ui_rule
   ui_opt 0 "Back to SSH Menu"
   ui_foot
 
-  echo -ne "   ${CYAN}Select menu [0-6] : ${NC}"
+  echo -ne "   ${CYAN}Select menu [0-7] : ${NC}"
   read -r opt
   case "$opt" in
     1)
@@ -70,12 +76,19 @@ menu_slowdns() {
       ;;
     5)
       clear
-      slowdns install
+      slowdns switch-core
       echo ""
       read -rp " Press Enter to continue..."
       menu_slowdns
       ;;
     6)
+      clear
+      slowdns install
+      echo ""
+      read -rp " Press Enter to continue..."
+      menu_slowdns
+      ;;
+    7)
       clear
       slowdns uninstall
       echo ""
@@ -94,7 +107,7 @@ menu_slowdns() {
       fi
       ;;
     *)
-      echo -e "   ${RED}[!] Invalid option. Please select [0-6].${NC}"
+      echo -e "   ${RED}[!] Invalid option. Please select [0-7].${NC}"
       sleep 1
       menu_slowdns
       ;;
