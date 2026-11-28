@@ -1,0 +1,4015 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Autoscript VPN \u2014 Enterprise RESTful API",
+    "version": "5.6.4",
+    "description": "Zero-downtime Go FastHTTP REST API daemon with 5-Layer Strict SHA-256 + Canonical HMAC-SHA256 verification, mutual server response signatures, Flash-Sale bulk provisioning (up to 1,000 accounts/call), SSH All-Protocol quota telemetry, and live GeoIP/App session monitoring. All routes are simultaneously mounted under `/api/...` and `/api/v1/...`.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://vpn.yourdomain.com",
+      "description": "Production HTTPS (HAProxy -> Nginx -> FastHTTP :9000)"
+    },
+    {
+      "url": "http://127.0.0.1:9000",
+      "description": "Local FastHTTP Daemon"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Public & Auth",
+      "description": "Healthcheck & 5-Layer SHA-256 diagnostic verification"
+    },
+    {
+      "name": "Accounts",
+      "description": "Single & Flash-Sale bulk (1..1,000) CRUD, renewal, suspend, recovery & kick"
+    },
+    {
+      "name": "Auto-Detect Users",
+      "description": "Protocol-agnostic user lookup, login telemetry, renew & delete"
+    },
+    {
+      "name": "Trials",
+      "description": "Single & bulk trial account provisioning"
+    },
+    {
+      "name": "Configs",
+      "description": "Connection links, payloads, NoobzVPN identifier & OpenVPN profiles"
+    },
+    {
+      "name": "Monitoring & Telemetry",
+      "description": "Live active sessions, accessed apps/domains, ISP, GeoIP & bandwidth"
+    },
+    {
+      "name": "Quota",
+      "description": "SSH 6-subprotocol breakdown & multi-protocol quota accounting"
+    },
+    {
+      "name": "System & Audit",
+      "description": "System info, systemd service control, ports, SlowDNS & audit logs"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "API Bearer token from `/etc/api/key` (Layer 1)."
+      }
+    },
+    "parameters": {
+      "XContentSHA256": {
+        "name": "X-Content-SHA256",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "description": "Layer 2: Lowercase hex SHA-256 of raw request body (empty body = e3b0c442...)."
+      },
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "example": "1762100000"
+        },
+        "description": "Layer 3: Current Unix epoch seconds (max skew \u00b1300s)."
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "example": "a1b2c3d4e5f6g7h8i9j0k1l2"
+        },
+        "description": "Layer 4: Unique 16\u2013128 char anti-replay nonce."
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Layer 5: HMAC-SHA256(API_SECRET, \"ASv5.5:\" + X-Timestamp + \":\" + SHA256(METHOD\\nPATH\\nCANONICAL_QUERY\\nX-Timestamp\\nX-Nonce\\nX-Content-SHA256\\nSHA256(TOKEN)))."
+      },
+      "XIdempotencyKey": {
+        "name": "X-Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Optional retry-safe deduplication key for mutating requests."
+      }
+    },
+    "schemas": {
+      "CreateAccountRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "days"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "alice_vpn"
+          },
+          "password": {
+            "type": "string",
+            "example": "Pass12345"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Optional custom UUID for Xray protocols"
+          },
+          "quota": {
+            "type": "integer",
+            "example": 100,
+            "description": "GB (0 = unlimited)"
+          },
+          "limit_ip": {
+            "type": "integer",
+            "example": 2,
+            "description": "Max concurrent IPs (0 = unlimited)"
+          },
+          "days": {
+            "type": "integer",
+            "example": 30
+          },
+          "duration": {
+            "type": "string",
+            "example": "30d",
+            "description": "Optional duration e.g. 30m, 2h, 30d"
+          },
+          "note": {
+            "type": "string",
+            "example": "web:order_1001"
+          }
+        }
+      },
+      "BulkCreateRequest": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "ssh",
+              "vless",
+              "vmess",
+              "trojan",
+              "noobz"
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateAccountRequest"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "example": 10
+          },
+          "prefix": {
+            "type": "string",
+            "example": "fs_"
+          },
+          "password_length": {
+            "type": "integer",
+            "example": 10
+          },
+          "password": {
+            "type": "string"
+          },
+          "quota": {
+            "type": "integer",
+            "example": 50
+          },
+          "limit_ip": {
+            "type": "integer",
+            "example": 2
+          },
+          "days": {
+            "type": "integer",
+            "example": 30
+          },
+          "duration": {
+            "type": "string"
+          },
+          "include_config": {
+            "type": "boolean",
+            "example": true
+          },
+          "atomic": {
+            "type": "boolean",
+            "example": true
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "BulkRenewRequest": {
+        "type": "object",
+        "required": [
+          "usernames",
+          "days"
+        ],
+        "properties": {
+          "usernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "alice_vpn",
+              "bob_vpn"
+            ]
+          },
+          "days": {
+            "type": "integer",
+            "example": 30
+          }
+        }
+      },
+      "BulkDeleteRequest": {
+        "type": "object",
+        "required": [
+          "usernames"
+        ],
+        "properties": {
+          "usernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "alice_vpn",
+              "bob_vpn"
+            ]
+          }
+        }
+      },
+      "RenewAccountRequest": {
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "example": 30
+          },
+          "reset_quota": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "TrialRequest": {
+        "type": "object",
+        "required": [
+          "duration",
+          "limit_ip"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "example": 1,
+            "description": "Set 2..1000 for bulk trials"
+          },
+          "prefix": {
+            "type": "string",
+            "example": "trial_"
+          },
+          "duration": {
+            "type": "string",
+            "example": "60m"
+          },
+          "quota": {
+            "type": "integer",
+            "example": 2
+          },
+          "limit_ip": {
+            "type": "integer",
+            "example": 1
+          }
+        }
+      },
+      "StandardResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "OK"
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": false
+          },
+          "code": {
+            "type": "integer",
+            "example": 401
+          },
+          "error": {
+            "type": "string",
+            "example": "UNAUTHORIZED"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "Public & Auth"
+        ],
+        "summary": "Public Healthcheck",
+        "description": "Returns API status & server_time for clock sync (no auth required).",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/verify": {
+      "get": {
+        "tags": [
+          "Public & Auth"
+        ],
+        "summary": "Verify 5-Layer SHA-256 Auth",
+        "description": "Validates Bearer token, SHA-256 body hash, timestamp, nonce, and HMAC signature.",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Accounts Overview & Search",
+        "description": "Accounts Overview & Search",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Create Account (Protocol in Body)",
+        "description": "Create Account (Protocol in Body)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "$ref": "#/components/parameters/XIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCreateRequest"
+              },
+              "example": {
+                "protocol": "vless",
+                "username": "alice_vpn",
+                "days": 30,
+                "quota": 100,
+                "limit_ip": 2,
+                "include_config": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{protocol}": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Create Single or Bulk (1..1,000) Accounts",
+        "description": "Create Single or Bulk (1..1,000) Accounts",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "include_config",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "$ref": "#/components/parameters/XIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCreateRequest"
+              },
+              "example": {
+                "username": "alice_vpn",
+                "password": "Pass12345",
+                "days": 30,
+                "quota": 100,
+                "limit_ip": 2,
+                "include_config": true
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "List Accounts by Protocol",
+        "description": "List Accounts by Protocol",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Bulk Renew Accounts",
+        "description": "Bulk Renew Accounts",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkRenewRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Bulk Delete Accounts",
+        "description": "Bulk Delete Accounts",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{protocol}/{username}": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Get Account Detail",
+        "description": "Get Account Detail",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Update Account",
+        "description": "Update Account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Delete Account",
+        "description": "Delete Account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts/{protocol}/{username}/delete": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Delete Account (POST Alias)",
+        "description": "Delete Account (POST Alias)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts/{protocol}/{username}/renew": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Renew Account",
+        "description": "Renew Account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewAccountRequest"
+              },
+              "example": {
+                "days": 30,
+                "reset_quota": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{protocol}/{username}/recovery": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Recover Expired/Deleted Account",
+        "description": "Recover Expired/Deleted Account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts/{protocol}/{username}/suspend": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Suspend Account",
+        "description": "Suspend Account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts/{protocol}/{username}/unsuspend": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Unsuspend Account",
+        "description": "Unsuspend Account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts/{protocol}/{username}/reset-quota": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Reset Account Bandwidth Quota",
+        "description": "Reset Account Bandwidth Quota",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/accounts/{protocol}/{username}/kick": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Kick Active Sessions",
+        "description": "Kick Active Sessions",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/users/{username}": {
+      "get": {
+        "tags": [
+          "Auto-Detect Users"
+        ],
+        "summary": "Auto-Detect User & Telemetry",
+        "description": "Auto-Detect User & Telemetry",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Auto-Detect Users"
+        ],
+        "summary": "Auto-Detect Delete User",
+        "description": "Auto-Detect Delete User",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/users/{username}/login": {
+      "get": {
+        "tags": [
+          "Auto-Detect Users"
+        ],
+        "summary": "Auto-Detect User Login Status",
+        "description": "Auto-Detect User Login Status",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/users/{username}/renew": {
+      "post": {
+        "tags": [
+          "Auto-Detect Users"
+        ],
+        "summary": "Auto-Detect Renew User",
+        "description": "Auto-Detect Renew User",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewAccountRequest"
+              },
+              "example": {
+                "days": 30,
+                "reset_quota": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{username}/delete": {
+      "post": {
+        "tags": [
+          "Auto-Detect Users"
+        ],
+        "summary": "Auto-Detect Delete User (POST Alias)",
+        "description": "Auto-Detect Delete User (POST Alias)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/trials": {
+      "post": {
+        "tags": [
+          "Trials"
+        ],
+        "summary": "Create Trial (Protocol in Body)",
+        "description": "Create Trial (Protocol in Body)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrialRequest"
+              },
+              "example": {
+                "duration": "60m",
+                "quota": 2,
+                "limit_ip": 1,
+                "prefix": "trial_"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/trials/{protocol}": {
+      "post": {
+        "tags": [
+          "Trials"
+        ],
+        "summary": "Create Single or Bulk Trial Accounts",
+        "description": "Create Single or Bulk Trial Accounts",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrialRequest"
+              },
+              "example": {
+                "count": 1,
+                "prefix": "trial_",
+                "duration": "60m",
+                "quota": 2,
+                "limit_ip": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/config/{protocol}/{username}": {
+      "get": {
+        "tags": [
+          "Configs"
+        ],
+        "summary": "Get Connection Config / OpenVPN Profile",
+        "description": "Get Connection Config / OpenVPN Profile",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz",
+                "openvpn"
+              ]
+            },
+            "description": "VPN protocol identifier (or openvpn for .ovpn download)"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional custom domain override"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/status": {
+      "get": {
+        "tags": [
+          "Monitoring & Telemetry"
+        ],
+        "summary": "Server & Protocol Status Summary",
+        "description": "Server & Protocol Status Summary",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/bandwidth": {
+      "get": {
+        "tags": [
+          "Monitoring & Telemetry"
+        ],
+        "summary": "Server Bandwidth Report (vnstat + /proc/net/dev)",
+        "description": "Server Bandwidth Report (vnstat + /proc/net/dev)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/monitor": {
+      "get": {
+        "tags": [
+          "Monitoring & Telemetry"
+        ],
+        "summary": "Unified Live Sessions Monitor (All Protocols)",
+        "description": "Unified Live Sessions Monitor (All Protocols)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/monitor/{protocol}": {
+      "get": {
+        "tags": [
+          "Monitoring & Telemetry"
+        ],
+        "summary": "Live Sessions Monitor by Protocol",
+        "description": "Live Sessions Monitor by Protocol",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/monitor/{protocol}/{username}": {
+      "get": {
+        "tags": [
+          "Monitoring & Telemetry"
+        ],
+        "summary": "User Activity & Telemetry",
+        "description": "User Activity & Telemetry",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/monitor/{protocol}/{username}/activity": {
+      "get": {
+        "tags": [
+          "Monitoring & Telemetry"
+        ],
+        "summary": "User Activity & Telemetry (Alias)",
+        "description": "User Activity & Telemetry (Alias)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/quota/{protocol}": {
+      "get": {
+        "tags": [
+          "Quota"
+        ],
+        "summary": "Protocol Quota Summary (SSH 6-Subprotocol Breakdown)",
+        "description": "Protocol Quota Summary (SSH 6-Subprotocol Breakdown)",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/quota/{protocol}/{username}": {
+      "get": {
+        "tags": [
+          "Quota"
+        ],
+        "summary": "User Quota Detail",
+        "description": "User Quota Detail",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "vless",
+                "vmess",
+                "trojan",
+                "noobz"
+              ]
+            },
+            "description": "VPN protocol identifier"
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 32
+            },
+            "description": "Account username"
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/info": {
+      "get": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "System Hardware, OS & Kernel Info",
+        "description": "System Hardware, OS & Kernel Info",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/services": {
+      "get": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "All VPN Service Health & Ports",
+        "description": "All VPN Service Health & Ports",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/services/{service}/{action}": {
+      "post": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "Control Systemd Service",
+        "description": "Control Systemd Service",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "slowdns"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "start",
+                "stop",
+                "restart"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/ports": {
+      "get": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "Active Service Port Matrix",
+        "description": "Active Service Port Matrix",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/slowdns": {
+      "get": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "SlowDNS Nameserver, Public Key & Core Status",
+        "description": "SlowDNS Nameserver, Public Key & Core Status",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/optimize": {
+      "post": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "Run Rocky/EL Kernel & ZRAM Optimization",
+        "description": "Run Rocky/EL Kernel & ZRAM Optimization",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/cleanup": {
+      "post": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "Cleanup Expired Accounts",
+        "description": "Cleanup Expired Accounts",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    },
+    "/api/system/audit-logs": {
+      "get": {
+        "tags": [
+          "System & Audit"
+        ],
+        "summary": "Query API Audit Logs",
+        "description": "Query API Audit Logs",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "5-Layer SHA-256 / HMAC auth failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "example": 50
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XContentSHA256"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ]
+      }
+    }
+  }
+}

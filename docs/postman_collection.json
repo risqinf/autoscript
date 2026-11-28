@@ -1,0 +1,1130 @@
+{
+  "info": {
+    "_postman_id": "a49d80e2-5b6a-4f33-9a77-autoscript-v564",
+    "name": "Autoscript VPN Enterprise API v5.6.4",
+    "description": "Complete 5-Layer Strict SHA-256 + Canonical HMAC-SHA256 Postman Collection. Automatically signs every request via Collection Pre-request Script.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Auto-signs every protected request using Autoscript 5-Layer Strict SHA-256 + Canonical HMAC-SHA256",
+          "const path = \"/\" + pm.request.url.path.map(s => pm.variables.replaceIn(s)).join(\"/\");",
+          "if (path === \"/api/health\" || path === \"/api/v1/health\") {",
+          "    return;",
+          "}",
+          "",
+          "const token = pm.environment.get(\"api_token\") || pm.collectionVariables.get(\"api_token\") || \"\";",
+          "const secret = pm.environment.get(\"api_secret\") || pm.collectionVariables.get(\"api_secret\") || \"\";",
+          "const method = pm.request.method.toUpperCase();",
+          "const ts = Math.floor(Date.now() / 1000).toString();",
+          "",
+          "// Generate 24-char anti-replay nonce",
+          "const chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\";",
+          "let nonce = \"\";",
+          "for (let i = 0; i < 24; i++) {",
+          "    nonce += chars.charAt(Math.floor(Math.random() * chars.length));",
+          "}",
+          "",
+          "// Resolve raw body & compute SHA-256",
+          "const rawBody = (pm.request.body && pm.request.body.mode === \"raw\" && pm.request.body.raw)",
+          "    ? pm.variables.replaceIn(pm.request.body.raw)",
+          "    : \"\";",
+          "const bodySha = rawBody.length > 0",
+          "    ? CryptoJS.SHA256(rawBody).toString(CryptoJS.enc.Hex).toLowerCase()",
+          "    : \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\";",
+          "",
+          "// Build RFC 3986 canonical query string (lexicographically sorted)",
+          "const rfc3986 = (str) => encodeURIComponent(str).replace(/[!'()*]/g, c => \"%\" + c.charCodeAt(0).toString(16).toUpperCase());",
+          "const qPairs = [];",
+          "pm.request.url.query.each((q) => {",
+          "    if (!q.disabled && q.key) {",
+          "        const k = pm.variables.replaceIn(q.key);",
+          "        const v = pm.variables.replaceIn(q.value || \"\");",
+          "        qPairs.push([k, v]);",
+          "    }",
+          "});",
+          "qPairs.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));",
+          "const canonicalQuery = qPairs.map(([k, v]) => `${rfc3986(k)}=${rfc3986(v)}`).join(\"&\");",
+          "",
+          "const tokenSha = CryptoJS.SHA256(token).toString(CryptoJS.enc.Hex).toLowerCase();",
+          "const canonicalPayload = [method, path, canonicalQuery, ts, nonce, bodySha, tokenSha].join(\"\\n\");",
+          "const canonicalHash = CryptoJS.SHA256(canonicalPayload).toString(CryptoJS.enc.Hex).toLowerCase();",
+          "const signingString = `ASv5.5:${ts}:${canonicalHash}`;",
+          "const signature = CryptoJS.HmacSHA256(signingString, secret).toString(CryptoJS.enc.Hex).toLowerCase();",
+          "",
+          "pm.request.headers.upsert({ key: \"Authorization\", value: `Bearer ${token}` });",
+          "pm.request.headers.upsert({ key: \"X-Content-SHA256\", value: bodySha });",
+          "pm.request.headers.upsert({ key: \"X-Timestamp\", value: ts });",
+          "pm.request.headers.upsert({ key: \"X-Nonce\", value: nonce });",
+          "pm.request.headers.upsert({ key: \"X-Signature\", value: signature });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://vpn.yourdomain.com"
+    },
+    {
+      "key": "api_token",
+      "value": ""
+    },
+    {
+      "key": "api_secret",
+      "value": ""
+    },
+    {
+      "key": "protocol",
+      "value": "vless"
+    },
+    {
+      "key": "username",
+      "value": "alice_vpn"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Public & Auth",
+      "item": [
+        {
+          "name": "Healthcheck",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify 5-Layer Auth",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/auth/verify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "verify"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Accounts CRUD & Flash-Sale Bulk",
+      "item": [
+        {
+          "name": "Accounts Overview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Account (Unified Body)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"protocol\": \"vless\",\n  \"username\": \"alice_vpn\",\n  \"days\": 30,\n  \"quota\": 100,\n  \"limit_ip\": 2,\n  \"include_config\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Single Account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"Pass12345\",\n  \"days\": 30,\n  \"quota\": 100,\n  \"limit_ip\": 2,\n  \"include_config\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Bulk Accounts (Flash-Sale up to 1,000)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 5,\n  \"prefix\": \"fs_\",\n  \"days\": 30,\n  \"quota\": 50,\n  \"limit_ip\": 2,\n  \"include_config\": true,\n  \"atomic\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Accounts by Protocol",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Bulk Renew Accounts",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usernames\": [\n    \"alice_vpn\",\n    \"bob_vpn\"\n  ],\n  \"days\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Bulk Delete Accounts",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usernames\": [\n    \"alice_vpn\",\n    \"bob_vpn\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Account Detail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Account",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"days\": 30,\n  \"quota\": 200,\n  \"limit_ip\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Account",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Account (POST Alias)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/delete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Renew Account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/renew",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "renew"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"days\": 30,\n  \"reset_quota\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Recover Account",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/recovery",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "recovery"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Suspend Account",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/suspend",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "suspend"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unsuspend Account",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/unsuspend",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "unsuspend"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reset Account Quota",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/reset-quota",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "reset-quota"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Kick Active Sessions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/{{protocol}}/{{username}}/kick",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{protocol}}",
+                "{{username}}",
+                "kick"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Auto-Detect Users",
+      "item": [
+        {
+          "name": "Auto-Detect User & Telemetry",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/users/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Auto-Detect User Login",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/users/{{username}}/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{username}}",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Auto-Detect Renew User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/users/{{username}}/renew",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{username}}",
+                "renew"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"days\": 30,\n  \"reset_quota\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Auto-Detect Delete User",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/users/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Auto-Detect Delete User (POST Alias)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/users/{{username}}/delete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{username}}",
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Trials",
+      "item": [
+        {
+          "name": "Create Trial (Body Protocol)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/trials",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "trials"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"duration\": \"60m\",\n  \"quota\": 2,\n  \"limit_ip\": 1,\n  \"prefix\": \"trial_\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Trial (Path Protocol)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/trials/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "trials",
+                "{{protocol}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 1,\n  \"prefix\": \"trial_\",\n  \"duration\": \"60m\",\n  \"quota\": 2,\n  \"limit_ip\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Connection Configs",
+      "item": [
+        {
+          "name": "Get Account Config",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/config/{{protocol}}/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "config",
+                "{{protocol}}",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get OpenVPN Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/config/openvpn/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "config",
+                "openvpn",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Monitoring & Quota",
+      "item": [
+        {
+          "name": "Server Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "status"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Bandwidth Report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/bandwidth",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "bandwidth"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unified Live Monitor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/monitor",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "monitor"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Protocol Monitor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/monitor/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "monitor",
+                "{{protocol}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "User Activity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/monitor/{{protocol}}/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "monitor",
+                "{{protocol}}",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "User Activity (Alias)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/monitor/{{protocol}}/{{username}}/activity",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "monitor",
+                "{{protocol}}",
+                "{{username}}",
+                "activity"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Protocol Quota Summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/quota/{{protocol}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "quota",
+                "{{protocol}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "User Quota Detail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/quota/{{protocol}}/{{username}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "quota",
+                "{{protocol}}",
+                "{{username}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. System & Audit",
+      "item": [
+        {
+          "name": "System Info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/info",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "info"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "System Services",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/services",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "services"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Control Service (Restart SlowDNS)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/services/slowdns/restart",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "services",
+                "slowdns",
+                "restart"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "System Ports",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/ports",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "ports"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SlowDNS Info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/slowdns",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "slowdns"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Run Rocky Optimization",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/optimize",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "optimize"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cleanup Expired Accounts",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/cleanup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "cleanup"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "System Audit Logs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/system/audit-logs?limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "system",
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

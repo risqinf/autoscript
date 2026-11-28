@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autoscript VPN — Enterprise RESTful API (Swagger UI)</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+  <style>
+    html { box-sizing: border-box; overflow-y: scroll; }
+    *, *:before, *:after { box-sizing: inherit; }
+    body { margin: 0; background: #fafafa; font-family: system-ui, -apple-system, sans-serif; }
+    .topbar-banner {
+      background: #0f172a; color: #e2e8f0; padding: 12px 24px;
+      font-size: 13px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .topbar-banner strong { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="topbar-banner">
+    <span><strong>Autoscript VPN API v5.6.4</strong> — 5-Layer Strict SHA-256 + Canonical HMAC-SHA256</span>
+    <span>OpenAPI 3.0.3 &bull; <code>docs/openapi.json</code></span>
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
+  <script>
+    window.onload = function () {
+      window.ui = SwaggerUIBundle({
+        url: "./openapi.json",
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+        layout: "StandaloneLayout",
+      });
+    };
+  </script>
+</body>
+</html>

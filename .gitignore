@@ -46,3 +46,6 @@ _*.txt
 main.py
 __pycache__/
 *.pyc
+
+# ===== Local Planning / Roadmap (ignored from git) =====
+ROADMAP.md
