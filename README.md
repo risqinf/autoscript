@@ -196,6 +196,17 @@ Thank you to all contributors who help advance AutoScript VPN!
 
 ---
 
+## Support & Sponsorship
+
+Autoscript VPN is developed and maintained independently.
+
+- **Donate / general support:** [kofi.risqinf.dev](https://kofi.risqinf.dev)
+- **Custom work, integration, or support contracts:** [risqinf.dev](https://www.risqinf.dev)
+
+Financial support does not buy influence over the technical direction and does not change roadmap priorities.
+
+---
+
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
