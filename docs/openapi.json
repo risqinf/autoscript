@@ -3728,8 +3728,8 @@
         "tags": [
           "System & Audit"
         ],
-        "summary": "SlowDNS Nameserver, Public Key & Core Status",
-        "description": "SlowDNS Nameserver, Public Key & Core Status",
+        "summary": "SlowDNS Nameserver, Public Key, Xray DNSTT & UDP Request Status",
+        "description": "SlowDNS Nameserver, Public Key, Xray DNSTT per-protocol nameservers (xray.vless/vmess/trojan + demux_status) and UDP Request (SocksIP) state (udp_request_status, udp_request_port)",
         "responses": {
           "200": {
             "description": "Successful response",

@@ -121,6 +121,7 @@ jobs:
             echo "| SlowDNS (dnstt-server Static) | Linux amd64 | \`dnstt-server-linux-amd64.tar.gz\` | \`dnstt-server-linux-amd64.sha256\` |"
             echo "| SlowDNS (dnstt-server Static) | Linux arm64 | \`dnstt-server-linux-arm64.tar.gz\` | \`dnstt-server-linux-arm64.sha256\` |"
             echo "| SlowDNS (ePro Dev Core) | Linux amd64 | \`slowdns-epro-linux-amd64.tar.gz\` | \`slowdns-epro-linux-amd64.sha256\` |"
+            echo "| UDP Request (SocksIP Engine) | Linux amd64 | \`udp-request-linux-amd64\` | \`udp-request-linux-amd64.sha256\` |"
           } > release-body.md
 
           mkdir -p release-meta
@@ -329,6 +330,10 @@ jobs:
             cp -f bin/slowdns-epro-linux-amd64.tar.gz release-assets/
             cp -f bin/slowdns-epro-linux-amd64.sha256 release-assets/
           fi
+          if [[ -f bin/udp-request-linux-amd64 && -f bin/udp-request-linux-amd64.sha256 ]]; then
+            cp -f bin/udp-request-linux-amd64 release-assets/
+            cp -f bin/udp-request-linux-amd64.sha256 release-assets/
+          fi
           find release-assets -name "*.sha256" -exec cat {} \; \
             | sort -u > release-assets/checksums.txt
           cat release-assets/checksums.txt
@@ -352,6 +357,7 @@ jobs:
               release-assets/*.tar.gz \
               release-assets/*.sha256 \
               release-assets/checksums.txt \
+              release-assets/udp-request-linux-amd64 \
               --clobber
           else
             gh release create "${TAG}" \
@@ -360,7 +366,8 @@ jobs:
               $FLAGS \
               release-assets/*.tar.gz \
               release-assets/*.sha256 \
-              release-assets/checksums.txt
+              release-assets/checksums.txt \
+              release-assets/udp-request-linux-amd64
           fi
 
   # ───────────────────────────────────────────────────────────────────────────

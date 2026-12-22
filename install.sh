@@ -3,12 +3,12 @@
 # Project: Autoscript VPN by risqinf
 # Description: AutoScript VPN & Tunneling Management System
 # Supported OS: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10
-# Version: 5.6.1
+# Version: 5.7.0
 # License: Apache License 2.0 (see LICENSE file)
 # Repository: https://github.com/risqinf/autoscript
 # ========================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
-AS_VERSION="5.6.1"
+AS_VERSION="5.7.0"
 # --- Color Definitions ---
 NC='\033[0m'
 RED='\033[0;31m'
@@ -388,6 +388,11 @@ menu_install_logic() {
     name=$(basename "$file" .sh)
     install -m 0755 "$file" "/usr/local/sbin/api/$name"
   done
+
+  # Install DNSTT QNAME demuxer (SlowDNS multi-instance router)
+  if [[ -f "$srcdir/scripts/system/dnstt-demux.py" ]]; then
+    install -m 0755 "$srcdir/scripts/system/dnstt-demux.py" /usr/local/sbin/dnstt-demux.py
+  fi
 
   # Install RDNS presets and ensure directories
   mkdir -p /usr/local/sbin/rdns/presets /etc/rdns/presets /etc/rdns/certs /var/log
@@ -1227,6 +1232,74 @@ xray_install_logic() {
         "grpcSettings": {
           "serviceName": "vmess-grpc"
         }
+      }
+    },
+    {
+      "tag": "vless-dnstt",
+      "listen": "127.0.0.1",
+      "port": 10091,
+      "protocol": "vless",
+      "settings": {
+        "decryption": "none",
+        "clients": [
+          {
+            "id": "${uuid}"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false
+      }
+    },
+    {
+      "tag": "vmess-dnstt",
+      "listen": "127.0.0.1",
+      "port": 10092,
+      "protocol": "vmess",
+      "settings": {
+        "clients": [
+          {
+            "id": "${uuid}",
+            "alterId": 0
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false
+      }
+    },
+    {
+      "tag": "trojan-dnstt",
+      "listen": "127.0.0.1",
+      "port": 10093,
+      "protocol": "trojan",
+      "settings": {
+        "clients": [
+          {
+            "password": "${uuid}"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": false
       }
     }
   ],

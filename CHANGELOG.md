@@ -3,6 +3,57 @@
 All notable changes to this project are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## Version Index
+
+| Version | Date | Headline |
+|---|---|---|
+| [5.7.0](#570---2026-12-22) | 2026-12-22 | UDP Request (SocksIP) optional engine + SlowDNS/DNSTT for Xray accounts |
+| [5.6.4](#564---2026-11-28) | 2026-11-28 | Dual SlowDNS core selector (DNSTT vs ePro Dev Core) |
+| [5.6.3](#563---2026-11-15) | 2026-11-15 | Telegram lifecycle notifications, 15-minute auto-unban, burst hardening |
+| [5.6.2](#562---2026-11-08) | 2026-11-08 | RDNS hardening: collision-free ports, active diagnostics, 1-click presets |
+| [5.6.1](#561---2026-11-06) | 2026-11-06 | Native SmartDNS / RDNS split routing, CDN direct bypass, safe updater |
+| [5.6.0](#560---2026-11-02) | 2026-11-02 | Prebuilt static binaries, EL9/EL10 support, zero-downtime burst engine |
+| [5.5.0](#550---2026-11-02) | 2026-11-02 | SSH all-protocol quota, deep telemetry, 5-layer API security, EL9 tuning |
+| [5.4.0](#540---2026-09-13) | 2026-09-13 | RDNS mTLS stealth client, TUI, CLI engine, rule presets |
+| [5.3.0](#530---2026-09-10) | 2026-09-10 | NoobzVPN CLI alignment, xp-noobz, SSH recovery API, backup/restore `/etc/api` |
+| [5.2.0](#520---2026-09-10) | 2026-09-10 | SQLite `noobz` protocol CHECK migration |
+| [5.1.0](#510---2026-09-10) | 2026-09-10 | NoobzVPN TLS schema + SlowDNS UI polish |
+| [5.0.0](#500---2026-09-10) | 2026-09-10 | NoobzVPN, SlowDNS (DNSTT), full Xray transport matrix, Go REST API |
+| [4.0.0](#400---2026-09-10) | 2026-09-10 | SlowDNS integration, Go API parity, multi-transport (XHTTP/HU/gRPC) |
+| [0.3.0](#030---2026-08-30) | 2026-08-30 | Squid proxy, Go API scaffolding, release workflow, live stats |
+| [0.3.0-beta](#030-beta---2026-08-01) | 2026-08-01 | Cloud Vault, multi-method backup, bandwidth monitor, systemd timers |
+| [0.2.0-beta](#020-beta---2026-06-10) | 2026-06-10 | SSH-SSL/SNI on 443, Telegram menu, status page, UI overhaul |
+| [0.1.0-beta](#010-beta---2026-06-10) | 2026-06-10 | First public beta: SQLite core, JSON Xray config, SSH-WS, monitors |
+
+## [5.7.0] - 2026-12-22
+
+Optional UDP Request (SocksIP) engine and SlowDNS/DNSTT for all Xray accounts: **Release 5.7.0**.
+
+### Added
+- **UDP Request (SocksIP) Management Layer (`scripts/system/udp-request.sh`, `scripts/menu/menu-udp-request.sh`, `menu-ssh` option 12)**:
+  - Official SocksIP `bin-urqst` engine vendored in our own repo (`bin/udp-request-linux-amd64` + `.sha256`, published as a release asset) and SHA-256 pinned (`b5d5df81...563`) — no third-party link is fetched; local mirror at `/usr/local/share/autoscript/bin/udp-request-linux-amd64` supported.
+  - **Default OFF**: install writes binary, exclude list and dependency (`libxcrypt-compat`) only — no systemd unit, no open firewall port, nothing listening until `udp-request enable`.
+  - Runs with `-mode=system` (PAM) against existing SSH accounts, listener `:36712/udp`, tun-based with `-ip`, `-net`, `-exclude` derived from the default route.
+  - Default exclude list protects every existing UDP service: `53, 5300, 5301, 5302, 5303, 443, 8443, 1194, 2200, 7100, 7200, 7300, 51820`.
+  - CLI: `udp-request install|enable|disable|start|stop|restart|exclude|info|uninstall`; interactive menu shows installed/enabled status, port, auth mode and exclude list.
+  - Info surfaced in SSH account output (CLI + Telegram) and the Go API (`/api/system/slowdns`, `/api/system/ports`, `/api/system/services`).
+  - Firewall port `36712/udp` is opened only while `/etc/udp-request/enabled` exists (`fix-firewall.sh` gate).
+- **SlowDNS / DNSTT for Xray accounts (VLESS, VMESS, Trojan)**:
+  - Three loopback raw-TCP Xray inbounds (`vless-dnstt :10091`, `vmess-dnstt :10092`, `trojan-dnstt :10093`), added idempotently by `slowdns xray-enable` with clients cloned from each protocol's `-ws` inbound so every existing account inherits; later create/delete/suspend paths cover the new inbounds automatically.
+  - Per-protocol `dnstt-server` instances bound to `127.0.0.1:5301/5302/5303`, each with its own NS subdomain (`vless.<domain>`, `vmess.<domain>`, `trojan.<domain>`), sharing the existing keypair.
+  - New Python3 asyncio **QNAME demuxer** (`scripts/system/dnstt-demux.py`, `dnstt-demux.service`) owns `:53/udp`, routes by QNAME suffix (longest match) to the matching backend and defaults to 127.0.0.1:5300 for SSH; the legacy `53 -> 5300` iptables/firewalld redirect is removed while the demuxer is installed and restored on uninstall.
+  - `slowdns xray-enable|xray-disable|xray-info`; `menu-slowdns` options 8/9/10.
+  - Per-protocol DNSTT nameserver + public key shown in Xray account output (CLI + Telegram) and SSH account output.
+- **Status & lifecycle integration**:
+  - `status.sh`: `dnstt-demux`, `slowdns-vless`, `slowdns-vmess`, `slowdns-trojan`, `udp-request` rows (hidden when uninstalled).
+  - `menu-system` restart-all covers the new units; `uninstall.sh` removes all new units, binaries (`dnstt-demux.py`, `udp-request`), configs, firewall port and command links.
+  - Go API: new `AllowedManagedServices` entries, service-status rows with ports, `PortInfo.slowdns_xray` / `PortInfo.udp_request`, and extended `GET /api/system/slowdns` (`demux_status`, `xray.{vless,vmess,trojan}`, `udp_request_status`, `udp_request_port`); `docs/API.md` and `docs/openapi.json` updated.
+
+### Changed
+- `install.sh`, `update.sh` and `scripts/system/update.sh` install `dnstt-demux.py`.
+- `VERSION` bumped to 5.7.0; stale 5.6.1 version strings synced (`install.sh`, `update.sh`, `scripts/system/update.sh`, `scripts/menu/menu.sh`, Go `AppVersion`/`Version`, README, API docs).
+- CHANGELOG completed and re-indexed for every release from `v0.1.0-beta` to `v5.7.0` (adds the previously missing `v4.0.0` and `v0.3.0` entries).
+
 ## [5.6.4] - 2026-11-28
 
 Dual SlowDNS Core Selector (Core Build Sendiri DNSTT vs ePro Dev Core): **Release 5.6.4**.
@@ -295,6 +346,43 @@ Major milestone: **Release 5.0.0**. Full enterprise launch with native NoobzVPN 
 - Promoted project release status to production **Release 5.0.0**.
 - Streamlined installer (`install.sh`) and uninstaller (`uninstall.sh`) to version 5.0.0 baseline.
 
+## [4.0.0] - 2026-09-10
+
+SlowDNS (DNSTT) integration, Go API parity, and multi-transport expansion: **Release 4.0.0**.
+
+### Added
+- **SlowDNS (DNSTT) server stack (`scripts/system/slowdns.sh`, `scripts/menu/menu-slowdns.sh`)**:
+  - `dnstt-server` on `:5300/udp` forwarding to Dropbear (`127.0.0.1:109`), with `53/udp -> 5300/udp` firewall redirect, keypair generation, nameserver management, and CLI/menu lifecycle (install, uninstall, start, stop, restart, change-ns, regen-key, info).
+  - SlowDNS nameserver + public key appended to SSH account creation output (CLI and Telegram) via `scripts/lib/account.sh`, plus SlowDNS status in `menu-ssh`, `menu` and main dashboard.
+  - SlowDNS included in backup/restore archives.
+- **Go REST API endpoints**:
+  - `GET /api/system/slowdns` (service state, nameserver, public key, port, target).
+  - SlowDNS entry in `GET /api/system/services`.
+  - SSH account response enriched with SlowDNS config fields; `ConfigLink` returns the full transport map and port matrix.
+- **Multi-transport Xray matrix**:
+  - HTTPUpgrade (`/vless-hu`, `/vmess-hu`, `/trojan-hu`), XHTTP (`/vless-xhttp`, `/vmess-xhttp`, `/trojan-xhttp`) and gRPC (`vless-grpc`, `vmess-grpc`, `trojan-grpc`) added to Xray inbound config, nginx/haproxy routing (including HTTP/2 on port 82) and all account links (CLI + Telegram + API).
+  - SSH quota and monitor parity in the API; IP ASN/Geo lookup; formatted Xray sniffing JSON.
+
+### Fixed
+- Nginx HTTP/2 listener (`:82`) now proxies XHTTP routes with request buffering disabled.
+- Backup: local archive is removed when delivered remotely; only the latest is kept locally.
+
+## [0.3.0] - 2026-08-30
+
+Go API scaffolding, Squid proxy and release automation: **Release 0.3.0**.
+
+### Added
+- **Go API server integration (`files/`)**:
+  - Native Go API daemon wired behind Nginx, replacing the legacy versioned API surface.
+  - Live SSH-WS traffic integration in the account API and 1:1 live Xray stats for VLESS/VMESS/Trojan in the check-usage API.
+  - `install-api.sh` / `uninstall-api.sh` plus redesigned `menu-api` with SQLite-backed API tokens.
+- **Squid Proxy** (`:3128`) with service management, installer, and uninstaller support.
+- **CI/CD**: release workflow, audit workflow, contributors showcase automation, auto-release on tag push, binary auto-download in the installer.
+- `change-banner` menu/command.
+
+### Fixed
+- Duplicate account checks, `cek-ssh` session detection upgrade, and API 500 error fixes.
+
 ## [0.3.0-beta] - 2026-08-01
 
 Direct upgrade to **v0.3.0-beta**. Consolidates Cloud Vault integration, multi-method Backup & Restore, bandwidth monitoring, speed limiting, Go API server integration, systemd timer migration, OpenVPN TCP consolidation, SELinux policies, and scanner protection fixes.
@@ -494,14 +582,20 @@ First public beta. Developed for **Rocky Linux 9**.
 - Legacy `.txt` account files and `config.json` comment markers.
 - Ads Block (helium) menu entry.
 
+[5.7.0]: https://github.com/risqinf/autoscript/releases/tag/v5.7.0
+[5.6.4]: https://github.com/risqinf/autoscript/releases/tag/v5.6.4
+[5.6.3]: https://github.com/risqinf/autoscript/releases/tag/v5.6.3
+[5.6.2]: https://github.com/risqinf/autoscript/releases/tag/v5.6.2
 [5.6.1]: https://github.com/risqinf/autoscript/releases/tag/v5.6.1
 [5.6.0]: https://github.com/risqinf/autoscript/releases/tag/v5.6.0
 [5.5.0]: https://github.com/risqinf/autoscript/releases/tag/v5.5.0
 [5.4.0]: https://github.com/risqinf/autoscript/releases/tag/v5.4.0
 [5.3.0]: https://github.com/risqinf/autoscript/releases/tag/v5.3.0
 [5.2.0]: https://github.com/risqinf/autoscript/releases/tag/v5.2.0
+[5.1.0]: https://github.com/risqinf/autoscript/releases/tag/v5.1.0
 [5.0.0]: https://github.com/risqinf/autoscript/releases/tag/v5.0.0
 [4.0.0]: https://github.com/risqinf/autoscript/releases/tag/v4.0.0
+[0.3.0]: https://github.com/risqinf/autoscript/releases/tag/v0.3.0
 [0.3.0-beta]: https://github.com/risqinf/autoscript/releases/tag/v0.3.0-beta
 [0.2.0-beta]: https://github.com/risqinf/autoscript/releases/tag/v0.2.0-beta
 [0.1.0-beta]: https://github.com/risqinf/autoscript/releases/tag/v0.1.0-beta

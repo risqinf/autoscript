@@ -51,7 +51,7 @@ LATEST_VER_URL="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${R
 # Fetch latest available version realtime from GitHub
 LATEST_VER=$(curl -sSL --connect-timeout 4 --max-time 6 "$LATEST_VER_URL" 2>/dev/null | tr -d '[:space:]' || echo "")
 if [[ -z "$LATEST_VER" ]]; then
-  LATEST_VER="5.6.1"
+  LATEST_VER="5.7.0"
 fi
 
 STATUS_BADGE=""
@@ -149,6 +149,11 @@ if [[ -d "$srcdir/scripts/api" ]]; then
     name=$(basename "$file" .sh)
     install -m 0755 "$file" "/usr/local/sbin/api/$name"
   done
+fi
+
+# Install DNSTT QNAME demuxer (SlowDNS multi-instance router)
+if [[ -f "$srcdir/scripts/system/dnstt-demux.py" ]]; then
+  install -m 0755 "$srcdir/scripts/system/dnstt-demux.py" /usr/local/sbin/dnstt-demux.py
 fi
 print_ok "Command scripts updated."
 

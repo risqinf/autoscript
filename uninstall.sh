@@ -33,6 +33,7 @@ fi
 echo "[1/9] Stopping and disabling services..."
 SERVICES=(
     haproxy xray nginx dropbear ssh-ws server api-server squid slowdns noobzvpns
+    dnstt-demux slowdns-vless slowdns-vmess slowdns-trojan udp-request
     quota-ssh quota limit-ip-vless quota-trojan limit-ip-trojan quota-vmess limit-ip-vmess
     zram-autoscript dnsmasq-autoscript
     autoexpire.timer limit-ip-ssh.timer backup.timer fixlog.timer
@@ -54,6 +55,11 @@ rm -f /etc/systemd/system/api-server.service
 rm -rf /etc/systemd/system/api-server.service.d
 rm -f /etc/systemd/system/dropbear.service
 rm -f /etc/systemd/system/slowdns.service
+rm -f /etc/systemd/system/dnstt-demux.service
+rm -f /etc/systemd/system/slowdns-vless.service
+rm -f /etc/systemd/system/slowdns-vmess.service
+rm -f /etc/systemd/system/slowdns-trojan.service
+rm -f /etc/systemd/system/udp-request.service
 rm -f /etc/systemd/system/noobzvpns.service
 rm -f /etc/systemd/system/quota-ssh.service
 rm -f /etc/systemd/system/quota.service
@@ -79,10 +85,13 @@ rm -f /usr/local/bin/server
 rm -f /usr/local/bin/api-server
 rm -f /usr/local/bin/ssh-ws
 rm -f /usr/local/bin/dnstt-server
+rm -f /usr/local/sbin/dnstt-demux.py
+rm -f /usr/local/bin/udp-request
 rm -f /usr/sbin/dns-server
 rm -f /usr/bin/noobzvpns
 rm -f /var/log/ssh-ws.log
 rm -rf /usr/local/share/xray
+rm -rf /usr/local/share/autoscript   # cached prebuilt binaries (dropbear, dnstt, udp-request)
 rm -f /etc/rsyslog.d/00-autoscript-secure.conf
 systemctl restart rsyslog 2>/dev/null
 
@@ -105,7 +114,7 @@ for cmd in menu menu-ssh menu-vless menu-vmess menu-trojan menu-host menu-backup
     loop-quota-ssh loop-quota-vless loop-quota-vmess loop-quota-trojan \
     quota-ssh quota-vless quota-vmess quota-trojan \
     xp-ssh xp-vless xp-vmess xp-trojan xp-noobz \
-    install-api uninstall-api slowdns menu-rdns rdns-manager fix-firewall optimize-rocky zram-autoscript \
+    install-api uninstall-api slowdns udp-request menu-udp-request menu-rdns rdns-manager fix-firewall optimize-rocky zram-autoscript \
     backup restore fixlog limit-speed bw-monitor versi-xray stream-check change-domain change-dns change-timezone change-banner status set-telegram uninstall; do
     rm -f "/usr/local/sbin/$cmd"
 done
@@ -134,7 +143,8 @@ fi
 # ---------------------------------------------------------------------------
 echo "[6/9] Removing configs, database, and web/log directories..."
 rm -rf /etc/xray                       # config.json, xray.db, domain, keys, backup.pass
-rm -rf /etc/slowdns                    # SlowDNS keys and nameserver
+rm -rf /etc/slowdns                    # SlowDNS keys and nameserver (+ xray DNSTT)
+rm -rf /etc/udp-request                # UDP Request (SocksIP) config + exclude list
 rm -rf /etc/noobzvpns                  # NoobzVPN configs and user database
 rm -f  /etc/nginx/risqinf.conf
 # Restore a stock nginx.conf (ours 'include's the now-removed risqinf.conf,
@@ -186,7 +196,7 @@ echo "[9/9] Removing packages and firewall rules (best effort)..."
 for p in 3303/tcp 109/tcp 80/tcp 443/tcp 1194/tcp 3128/tcp 8888/tcp 9000/tcp; do
     firewall-cmd --permanent --zone=public --remove-port="$p" >/dev/null 2>&1
 done
-for p in 7300/udp; do
+for p in 7300/udp 36712/udp; do
     firewall-cmd --permanent --zone=public --remove-port="$p" >/dev/null 2>&1
 done
 firewall-cmd --permanent --remove-masquerade >/dev/null 2>&1

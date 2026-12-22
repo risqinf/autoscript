@@ -26,7 +26,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
-const AppVersion = "5.6.1"
+const AppVersion = "5.7.0"
 
 // MonitorService defines the interface for system, bandwidth, quota, and live session telemetry.
 type MonitorService interface {
@@ -102,6 +102,11 @@ func (s *monitorService) GetServiceStatus(ctx context.Context) ([]model.ServiceS
 			{"squid", "3128, 8000"},
 			{"openvpn-server@server-tcp-1194", "1194"},
 			{"slowdns", "53, 5300 (UDP)"},
+			{"dnstt-demux", "53 (UDP QNAME router)"},
+			{"slowdns-vless", "5301 (UDP)"},
+			{"slowdns-vmess", "5302 (UDP)"},
+			{"slowdns-trojan", "5303 (UDP)"},
+			{"udp-request", "36712 (UDP, optional)"},
 			{"noobzvpns", "8585"},
 			{"loop-quota-ssh", "all-ssh-quota"},
 			{"loop-limit-ssh", "ip-enforcer"},
@@ -186,6 +191,18 @@ func (s *monitorService) RunRockyOptimization(ctx context.Context) (map[string]s
 	return result, nil
 }
 
+// serviceState returns "active" or "inactive" for a systemd unit.
+func serviceState(ctx context.Context, unit string) string {
+	if isTestMode() {
+		return "active"
+	}
+	if out, err := exec.CommandContext(ctx, "systemctl", "is-active", unit).Output(); err == nil &&
+		strings.TrimSpace(string(out)) == "active" {
+		return "active"
+	}
+	return "inactive"
+}
+
 // GetSlowDNSInfo returns SlowDNS service and key configuration.
 func (s *monitorService) GetSlowDNSInfo(ctx context.Context) (*model.SlowDNSStatus, error) {
 	val, err := s.snap.GetOrLoad("sys:slowdns", 3*time.Second, func() (interface{}, error) {
@@ -206,12 +223,36 @@ func (s *monitorService) GetSlowDNSInfo(ctx context.Context) (*model.SlowDNSStat
 			pub = strings.TrimSpace(string(b))
 		}
 
+		// Optional Xray DNSTT bridge: :53 QNAME router + per-protocol nameservers.
+		demuxStatus := ""
+		xrayNS := map[string]string{}
+		if _, err := os.Stat("/etc/systemd/system/dnstt-demux.service"); err == nil {
+			demuxStatus = serviceState(ctx, "dnstt-demux")
+			for _, proto := range []string{"vless", "vmess", "trojan"} {
+				if b, err := os.ReadFile("/etc/slowdns/xray/" + proto + ".ns"); err == nil {
+					if v := strings.TrimSpace(string(b)); v != "" {
+						xrayNS[proto] = v
+					}
+				}
+			}
+		}
+
+		// Optional UDP Request (SocksIP) engine; OFF unless explicitly enabled.
+		udpReqStatus := "disabled"
+		if _, err := os.Stat("/etc/udp-request/enabled"); err == nil {
+			udpReqStatus = serviceState(ctx, "udp-request")
+		}
+
 		return &model.SlowDNSStatus{
-			Status:     status,
-			Nameserver: ns,
-			PublicKey:  pub,
-			Port:       "53 / 5300 UDP",
-			Target:     "127.0.0.1:109 (Dropbear)",
+			Status:           status,
+			Nameserver:       ns,
+			PublicKey:        pub,
+			Port:             "53 / 5300 UDP",
+			Target:           "127.0.0.1:109 (Dropbear)",
+			DemuxStatus:      demuxStatus,
+			Xray:             xrayNS,
+			UDPRequestStatus: udpReqStatus,
+			UDPRequestPort:   "36712/UDP",
 		}, nil
 	})
 	if err != nil {

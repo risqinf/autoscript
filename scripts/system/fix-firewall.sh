@@ -82,6 +82,11 @@ apply_firewalld() {
     7100 7200 7300          # BadVPN UDPGW
   )
 
+  # UDP Request (SocksIP) engine: 36712/udp stays public only while enabled.
+  if [[ -f /etc/udp-request/enabled ]]; then
+    udp_ports+=("36712")
+  fi
+
   local p
   for p in "${tcp_ports[@]}"; do
     firewall-cmd --permanent --zone=public --add-port="${p}/tcp" >/dev/null 2>&1 || true
@@ -94,7 +99,8 @@ apply_firewalld() {
   firewall-cmd --permanent --zone=public --add-masquerade >/dev/null 2>&1 || true
 
   # If SlowDNS is installed, ensure UDP 53 -> 5300 port forwarding stays active
-  if [[ -f /etc/slowdns/server.key ]]; then
+  # (legacy path). When the DNSTT QNAME router owns :53 there is no redirect.
+  if [[ -f /etc/slowdns/server.key ]] && [[ ! -f /etc/systemd/system/dnstt-demux.service ]]; then
     firewall-cmd --permanent --zone=public --add-forward-port=port=53:proto=udp:toport=5300 >/dev/null 2>&1 || true
   fi
 

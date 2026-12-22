@@ -38,6 +38,7 @@ echo -e " Key/Password : ${secret}"
 echo -e " Transports   : WS, HTTPUpgrade, XHTTP, gRPC"
 echo -e " Quota        : 10 GB     Limit IP : 2"
 echo -e " Expired      : ${exp_disp}"
+tun_print_cli trojan
 ui_rule
 echo -e " ${WHITE}── Link WebSocket (TLS) ──${NC}"
 echo -e " ${trojan_ws_tls}"

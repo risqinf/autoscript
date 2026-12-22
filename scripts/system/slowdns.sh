@@ -18,6 +18,16 @@ SLOWDNS_BIN="/usr/local/bin/dnstt-server"
 SLOWDNS_SERVICE="/etc/systemd/system/slowdns.service"
 SLOWDNS_GIT_URL="https://www.bamsoftware.com/git/dnstt.git"
 
+# --- Xray DNSTT bridge (SlowDNS for VLESS/VMESS/Trojan accounts) ---
+# Each protocol gets its own dnstt-server instance on a loopback UDP port with
+# its own NS subdomain, and a QNAME demuxer on :53 that routes queries by
+# suffix. The :53 router replaces the legacy 53 -> 5300 iptables redirect.
+SLOWDNS_DEMUX_BIN="/usr/local/sbin/dnstt-demux.py"
+SLOWDNS_DEMUX_SERVICE="/etc/systemd/system/dnstt-demux.service"
+SLOWDNS_XRAY_DIR="${SLOWDNS_DIR}/xray"
+SLOWDNS_DEMUX_CONF="${SLOWDNS_XRAY_DIR}/demux.json"
+
+
 # Normalize active SlowDNS core identifier ("epro" or "dnstt")
 slowdns_get_core() {
   local c
@@ -41,11 +51,20 @@ slowdns_is_installed() {
 }
 
 # Apply firewall rules (redirect 53/udp -> 5300/udp)
+# When the Xray DNSTT QNAME demuxer is installed it owns :53, so the legacy
+# 53 -> 5300 redirect must stay OFF (otherwise the router never sees traffic).
 slowdns_apply_firewall() {
+  local demux_installed=0
+  slowdns_xray_is_installed && demux_installed=1
+
   if command -v firewall-cmd &>/dev/null && svc_active firewalld; then
     firewall-cmd --add-port=53/udp --permanent >/dev/null 2>&1 || true
     firewall-cmd --add-port=5300/udp --permanent >/dev/null 2>&1 || true
-    firewall-cmd --add-forward-port=port=53:proto=udp:toport=5300 --permanent >/dev/null 2>&1 || true
+    if [[ "$demux_installed" -eq 0 ]]; then
+      firewall-cmd --add-forward-port=port=53:proto=udp:toport=5300 --permanent >/dev/null 2>&1 || true
+    else
+      firewall-cmd --remove-forward-port=port=53:proto=udp:toport=5300 --permanent >/dev/null 2>&1 || true
+    fi
     firewall-cmd --reload >/dev/null 2>&1 || true
   fi
 
@@ -54,8 +73,14 @@ slowdns_apply_firewall() {
     if ! iptables -C INPUT -p udp --dport 5300 -j ACCEPT 2>/dev/null; then
       iptables -I INPUT -p udp --dport 5300 -j ACCEPT 2>/dev/null || true
     fi
-    if ! iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null; then
-      iptables -t nat -I PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+    if [[ "$demux_installed" -eq 0 ]]; then
+      if ! iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null; then
+        iptables -t nat -I PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+      fi
+    else
+      while iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null; do
+        iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || break
+      done
     fi
   fi
 }
@@ -365,6 +390,16 @@ slowdns_uninstall() {
   rm -f "$SLOWDNS_SERVICE"
   systemctl daemon-reload
 
+  # Also remove the Xray DNSTT bridges if they were deployed.
+  if slowdns_xray_is_installed; then
+    systemctl stop dnstt-demux slowdns-vless slowdns-vmess slowdns-trojan >/dev/null 2>&1
+    systemctl disable dnstt-demux slowdns-vless slowdns-vmess slowdns-trojan >/dev/null 2>&1
+    rm -f "$SLOWDNS_DEMUX_SERVICE" \
+          /etc/systemd/system/slowdns-vless.service \
+          /etc/systemd/system/slowdns-vmess.service \
+          /etc/systemd/system/slowdns-trojan.service
+  fi
+
   slowdns_remove_firewall
 
   rm -rf "$SLOWDNS_DIR"
@@ -504,8 +539,277 @@ slowdns_info() {
   ui_kv "Forward" "Dropbear SSH (127.0.0.1:109)"
   ui_kv "Nameserver" "${ns}"
   ui_kv "Public Key" "${pub}"
+  if slowdns_xray_is_installed; then
+    ui_rule
+    for proto in vless vmess trojan; do
+      local xns
+      xns=$(slowdns_xray_ns "$proto")
+      ui_kv "Xray ${proto^^}" "${xns:-unset} -> :$(slowdns_xray_port "$proto") UDP"
+    done
+  fi
   ui_rule
 }
+
+# --- XRAY DNSTT BRIDGE -------------------------------------------------------
+
+slowdns_xray_port() {
+  case "$1" in
+    vless)  echo "5301" ;;
+    vmess)  echo "5302" ;;
+    trojan) echo "5303" ;;
+  esac
+}
+
+slowdns_xray_target() {
+  case "$1" in
+    vless)  echo "127.0.0.1:10091" ;;
+    vmess)  echo "127.0.0.1:10092" ;;
+    trojan) echo "127.0.0.1:10093" ;;
+  esac
+}
+
+slowdns_xray_ns_file() { echo "${SLOWDNS_XRAY_DIR}/${1}.ns"; }
+
+slowdns_xray_ns() {
+  local f; f=$(slowdns_xray_ns_file "$1")
+  [[ -s "$f" ]] && cat "$f" | tr -d '[:space:]'
+}
+
+slowdns_xray_is_installed() {
+  [[ -f "$SLOWDNS_DEMUX_CONF" && -f "$SLOWDNS_DEMUX_SERVICE" ]]
+}
+
+# Ensure the three raw-TCP Xray inbounds exist (idempotent, migration-safe).
+# Clients are cloned from the -ws inbound so every existing account inherits.
+slowdns_xray_ensure_inbounds() {
+  if [[ ! -x /usr/local/bin/xray || ! -f "$AS_CONFIG" ]]; then
+    err "Xray is not installed; cannot add DNSTT inbounds."
+    return 1
+  fi
+
+  # shellcheck disable=SC2016
+  if ! cfg_apply '
+    def addin(tag; proto; port):
+      if ([.inbounds[] | select(.tag == tag)] | length) == 0 then
+        .inbounds += [{
+          "tag": tag,
+          "listen": "127.0.0.1",
+          "port": port,
+          "protocol": proto,
+          "settings": (
+            if proto == "vless" then
+              {"decryption": "none", "clients": (([.inbounds[] | select(.tag == "vless-ws") | .settings.clients] | first) // [])}
+            else
+              {"clients": (([.inbounds[] | select(.tag == (proto + "-ws")) | .settings.clients] | first) // [])}
+            end
+          ),
+          "sniffing": {"enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": false}
+        }]
+      else . end
+    ;
+    . | addin("vless-dnstt"; "vless"; 10091) | addin("vmess-dnstt"; "vmess"; 10092) | addin("trojan-dnstt"; "trojan"; 10093)
+  '; then
+    err "Failed to add Xray DNSTT inbounds (see error above)."
+    return 1
+  fi
+  return 0
+}
+
+# Write a per-protocol dnstt-server unit bound to loopback only.
+slowdns_xray_setup_service() {
+  local proto="$1"
+  local ns
+  ns=$(slowdns_xray_ns "$proto")
+  if [[ -z "$ns" ]]; then
+    err "Nameserver for ${proto^^} is not configured."
+    return 1
+  fi
+
+  local port
+  port=$(slowdns_xray_port "$proto")
+  local target
+  target=$(slowdns_xray_target "$proto")
+
+  local exec_cmd
+  if [[ "$(slowdns_get_core)" == "epro" ]]; then
+    exec_cmd="${SLOWDNS_BIN} -udp 127.0.0.1:${port} -record-type auto -privkey-file ${SLOWDNS_KEY} ${ns} ${target}"
+  else
+    exec_cmd="${SLOWDNS_BIN} -udp 127.0.0.1:${port} -privkey-file ${SLOWDNS_KEY} ${ns} ${target}"
+  fi
+
+  cat > "/etc/systemd/system/slowdns-${proto}.service" <<EOF
+[Unit]
+Description=SlowDNS (DNSTT) Xray Bridge - ${proto^^}
+After=network.target xray.service slowdns.service
+Documentation=https://github.com/risqinf/autoscript
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ExecStart=${exec_cmd}
+Restart=always
+RestartSec=1s
+LimitNOFILE=1048576
+LimitNPROC=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "slowdns-${proto}" >/dev/null 2>&1
+}
+
+# Write the QNAME demuxer config + unit, then replace the legacy redirect.
+slowdns_xray_setup_demux() {
+  mkdir -p "$SLOWDNS_XRAY_DIR"
+
+  local routes="[]"
+  for proto in vless vmess trojan; do
+    local ns
+    ns=$(slowdns_xray_ns "$proto")
+    [[ -z "$ns" ]] && continue
+    local port
+    port=$(slowdns_xray_port "$proto")
+    routes=$(jq -nc --arg ns "$ns" --arg up "127.0.0.1:${port}" \
+      '$routes + [{suffix: $ns, upstream: $up}]' --argjson routes "$routes")
+  done
+
+  local json
+  json=$(jq -nc --arg listen "0.0.0.0:53" --arg def "127.0.0.1:5300" --argjson routes "$routes" \
+    '{listen: $listen, default: $def, routes: $routes, idle_timeout: 300}')
+  echo "$json" > "$SLOWDNS_DEMUX_CONF"
+  chmod 600 "$SLOWDNS_DEMUX_CONF"
+
+  cat > "$SLOWDNS_DEMUX_SERVICE" <<'EOF_DNSMUX'
+[Unit]
+Description=SlowDNS (DNSTT) QNAME Demuxer - :53 router
+Documentation=https://github.com/risqinf/autoscript
+After=network.target slowdns.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 /usr/local/sbin/dnstt-demux.py --config /etc/slowdns/xray/demux.json
+Restart=always
+RestartSec=3s
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF_DNSMUX
+  systemctl daemon-reload
+  systemctl enable dnstt-demux >/dev/null 2>&1
+
+  # The demuxer owns :53 — drop the legacy 53 -> 5300 redirect.
+  slowdns_remove_firewall >/dev/null 2>&1 || true
+}
+
+# Install / reconfigure Xray DNSTT for VLESS, VMESS and Trojan accounts.
+slowdns_xray_install() {
+  if ! slowdns_is_installed; then
+    err "SlowDNS is not installed yet. Run 'slowdns install' first."
+    return 1
+  fi
+
+  ui_header "SLOWDNS (DNSTT) FOR XRAY ACCOUNTS"
+  info "Adds VLESS / VMESS / Trojan DNSTT bridges (raw TCP loopback inbounds)."
+
+  slowdns_xray_ensure_inbounds || return 1
+
+  local base
+  base=$(get_domain)
+  [[ "$base" == "not set" || -z "$base" ]] && base="example.com"
+
+  for proto in vless vmess trojan; do
+    local defns="${proto}.${base}"
+    local current
+    current=$(slowdns_xray_ns "$proto")
+    [[ -n "$current" ]] && defns="$current"
+
+    echo -ne "   ${CYAN}Nameserver ${proto^^} [Default: ${defns}] : ${NC}"
+    read -r input
+    input=$(echo "${input:-$defns}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    if [[ ! "$input" =~ ^[a-z0-9.-]+$ ]]; then
+      err "Invalid nameserver format."
+      return 1
+    fi
+    echo "$input" > "$(slowdns_xray_ns_file "$proto")"
+  done
+
+  slowdns_xray_setup_demux || return 1
+  for proto in vless vmess trojan; do
+    slowdns_xray_setup_service "$proto" || return 1
+  done
+
+  systemctl restart dnstt-demux
+  for proto in vless vmess trojan; do
+    systemctl restart "slowdns-${proto}"
+  done
+
+  if svc_active dnstt-demux; then
+    ok "Xray DNSTT bridges installed and running (VLESS/VMESS/Trojan)."
+  else
+    warn "Demuxer failed to start. Check: journalctl -u dnstt-demux"
+  fi
+}
+
+slowdns_xray_uninstall() {
+  ui_header "UNINSTALL XRAY DNSTT BRIDGES"
+  echo -ne "   ${YELLOW}Confirm to remove SlowDNS Xray bridges? [y/N] : ${NC}"
+  read -r confirm
+  if [[ ! "$confirm" =~ ^[yY]$ ]]; then
+    warn "Cancelled."
+    return 0
+  fi
+
+  systemctl stop dnstt-demux slowdns-vless slowdns-vmess slowdns-trojan >/dev/null 2>&1
+  systemctl disable dnstt-demux slowdns-vless slowdns-vmess slowdns-trojan >/dev/null 2>&1
+  rm -f "$SLOWDNS_DEMUX_SERVICE" \
+        /etc/systemd/system/slowdns-vless.service \
+        /etc/systemd/system/slowdns-vmess.service \
+        /etc/systemd/system/slowdns-trojan.service
+  systemctl daemon-reload
+  rm -rf "$SLOWDNS_XRAY_DIR"
+
+  # Restore the legacy 53 -> 5300 redirect for the SSH tunnel.
+  slowdns_apply_firewall
+  systemctl restart slowdns 2>/dev/null || true
+  ok "Xray DNSTT bridges removed; legacy SlowDNS (SSH) routing restored."
+}
+
+slowdns_xray_info() {
+  local enabled="no"
+  slowdns_xray_is_installed && enabled="yes"
+
+  ui_header "SLOWDNS (DNSTT) XRAY INFORMATION"
+  ui_kv "Enabled" "$enabled"
+  if slowdns_xray_is_installed; then
+    local pub
+    pub=$(cat "$SLOWDNS_PUB" 2>/dev/null || echo "(not generated)")
+    for proto in vless vmess trojan; do
+      local ns port target svc
+      ns=$(slowdns_xray_ns "$proto")
+      port=$(slowdns_xray_port "$proto")
+      target=$(slowdns_xray_target "$proto")
+      if svc_active "slowdns-${proto}"; then
+        svc="${GREEN}active${NC}"
+      else
+        svc="${RED}inactive${NC}"
+      fi
+      ui_kv "${proto^^} NS" "${ns:-(unset)}"
+      ui_kv "  ${proto^^} port" ":${port} UDP -> ${target} (${svc})"
+    done
+    ui_kv "Public Key" "$pub"
+  fi
+  ui_rule
+}
+
+# --- /XRAY DNSTT BRIDGE ------------------------------------------------------
 
 # CLI dispatcher
 case "${1:-}" in
@@ -519,6 +823,9 @@ case "${1:-}" in
   regen-key) slowdns_regen_key ;;
   info)      slowdns_info ;;
   status)    svc_badge slowdns ;;
+  xray-enable)   slowdns_xray_install ;;
+  xray-disable)  slowdns_xray_uninstall ;;
+  xray-info)     slowdns_xray_info ;;
   *)
     if command -v menu-slowdns &>/dev/null; then
       menu-slowdns

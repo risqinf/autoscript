@@ -51,6 +51,7 @@ echo -e " UUID         : ${uuid}"
 echo -e " Transports   : WS, HTTPUpgrade, XHTTP, gRPC"
 echo -e " Quota        : 10 GB     Limit IP : 2"
 echo -e " Expired      : ${exp_disp}"
+tun_print_cli vmess
 ui_rule
 echo -e " ${WHITE}── Link WebSocket ──${NC}"
 echo -e " TLS  : ${vmess_ws_tls}"

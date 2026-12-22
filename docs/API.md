@@ -1,6 +1,6 @@
 # Autoscript VPN — Enterprise RESTful API Reference Manual
 
-> **Version:** 5.6.1 (Enterprise Production Release — EL9 & EL10)  
+> **Version:** 5.7.0 (Enterprise Production Release — EL9 & EL10)  
 > **Server Engine:** Go FastHTTP Daemon (`api-server`) + Separated SQLite WAL Reader/Writer Pools (Zero CGO)  
 > **Security Standard:** 5-Layer Strict SHA-256 + Canonical HMAC-SHA256 + Mutual Response Signatures  
 > **Repository:** [https://github.com/risqinf/autoscript](https://github.com/risqinf/autoscript)
@@ -291,7 +291,7 @@ Returns daemon health, API version, current Unix `server_time` (for client clock
     "security_mode": "strict",
     "server_time": 1762100000,
     "status": "ok",
-    "version": "5.6.1"
+    "version": "5.7.0"
   }
 }
 ```
@@ -495,7 +495,7 @@ Supports exact minute, hour, and day durations (`30m`, `1h`, `6h`, `1d`) on the 
 
 ## 8. Connection Config & OpenVPN Profile Endpoints
 
-- `GET /api/config/{protocol}/{username}?domain=custom.domain.com` — Returns full multi-transport URIs (`ws_tls`, `ws_ntls`, `hu_tls`, `hu_ntls`, `xhttp_tls`, `xhttp_ntls`, `grpc_tls`), SSH HTTP/TLS payloads, SlowDNS nameserver + public key, and complete `ports` matrix.
+- `GET /api/config/{protocol}/{username}?domain=custom.domain.com` — Returns full multi-transport URIs (`ws_tls`, `ws_ntls`, `hu_tls`, `hu_ntls`, `xhttp_tls`, `xhttp_ntls`, `grpc_tls`), SSH HTTP/TLS payloads, SlowDNS nameserver + public key (plus the per-protocol Xray DNSTT nameserver when the `:53` QNAME demuxer is installed), and complete `ports` matrix (`slowdns_xray`, `udp_request`).
 - `GET /api/config/openvpn/{username}` — Downloads the `.ovpn` profile (`application/x-openvpn-profile`).
 
 ---
@@ -701,7 +701,7 @@ Provides real-time visibility into connected users across every protocol, includ
 | `GET` | `/api/system/services` | Alias of `/api/status` |
 | `POST` | `/api/system/services/{service}/{action}` | Start/stop/restart an allowlisted VPN daemon (`start`, `stop`, `restart`) |
 | `GET` | `/api/system/ports` | Complete TCP/UDP server port matrix |
-| `GET` | `/api/system/slowdns` | SlowDNS service state, nameserver, and public key |
+| `GET` | `/api/system/slowdns` | SlowDNS service state, nameserver, public key, Xray DNSTT nameservers (`xray.vless/vmess/trojan`), and UDP Request (SocksIP) state (`udp_request_status`, `udp_request_port`) |
 | `POST` | `/api/system/optimize` | Apply Rocky Linux extreme kernel/ZRAM tuning & firewall/SELinux healing |
 | `POST` | `/api/system/cleanup` | Mark past-due accounts `expired` & purge old soft-deleted rows |
 | `GET` | `/api/system/audit-logs?limit=100` | Recent administrative & bulk provisioning audit log entries |

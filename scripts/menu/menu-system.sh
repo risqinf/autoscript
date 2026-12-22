@@ -50,6 +50,11 @@ menu_system() {
             svc_active squid && systemctl restart squid 2>/dev/null || true
             svc_active noobzvpns && systemctl restart noobzvpns 2>/dev/null || true
             svc_active slowdns && systemctl restart slowdns 2>/dev/null || true
+            svc_active dnstt-demux && systemctl restart dnstt-demux 2>/dev/null || true
+            svc_active slowdns-vless && systemctl restart slowdns-vless 2>/dev/null || true
+            svc_active slowdns-vmess && systemctl restart slowdns-vmess 2>/dev/null || true
+            svc_active slowdns-trojan && systemctl restart slowdns-trojan 2>/dev/null || true
+            svc_active udp-request && systemctl restart udp-request 2>/dev/null || true
             svc_active api-server && systemctl restart api-server 2>/dev/null || true
             ok "All services restarted successfully."
             echo ""

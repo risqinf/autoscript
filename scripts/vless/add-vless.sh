@@ -71,6 +71,7 @@ echo -e " Transports   : WS, HTTPUpgrade, XHTTP, gRPC"
 echo -e " Quota        : ${quota_disp}"
 echo -e " Limit IP     : ${ip_disp}"
 echo -e " Expired      : ${exp_disp}"
+tun_print_cli vless
 ui_rule
 echo -e " ${WHITE}── Link WebSocket ──${NC}"
 echo -e " TLS  : ${vless_ws_tls}"

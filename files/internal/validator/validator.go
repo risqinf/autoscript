@@ -39,6 +39,11 @@ var AllowedManagedServices = map[string]bool{
 	"loop-quota-xray":                true,
 	"loop-limit-xray":                true,
 	"dnsmasq-autoscript":             true,
+	"dnstt-demux":                    true,
+	"slowdns-vless":                  true,
+	"slowdns-vmess":                  true,
+	"slowdns-trojan":                 true,
+	"udp-request":                    true,
 }
 
 // Validator provides strict, injection-proof input validation methods.

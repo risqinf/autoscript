@@ -391,6 +391,57 @@ noobz_tg_text() {
 EOF
 }
 
+# ---- DNS TUNNEL & UDP REQUEST INFO (shared by SSH + Xray account output) ----
+# Every account now carries the same extra connection methods: SlowDNS/DNSTT
+# (SSH via the default route, Xray via a per-protocol NS) and UDP Request for
+# SSH users. State is read once here and rendered identically everywhere.
+TUN_SLOWDNS_DIR="/etc/slowdns"
+TUN_DEMUX_CONF="${TUN_SLOWDNS_DIR}/xray/demux.json"
+TUN_DEMUX_UNIT="/etc/systemd/system/dnstt-demux.service"
+TUN_UDPREQ_ENABLED="/etc/udp-request/enabled"
+TUN_UDPREQ_BIN="/usr/local/bin/udp-request"
+TUN_UDPREQ_PORT="36712"
+
+tun_slowdns_pub() {
+  local f="${TUN_SLOWDNS_DIR}/server.pub"
+  [[ -s "$f" ]] && tr -d '[:space:]' < "$f"
+}
+
+# Nameserver for a scope: ssh -> SlowDNS default route, xray -> per-protocol NS.
+tun_ns() {
+  local scope="${1:-ssh}" f
+  if [[ "$scope" == "ssh" ]]; then
+    f="${TUN_SLOWDNS_DIR}/nameserver"
+  else
+    f="${TUN_SLOWDNS_DIR}/xray/${scope}.ns"
+  fi
+  [[ -s "$f" ]] && tr -d '[:space:]' < "$f"
+}
+
+tun_dnstt_on() { [[ -f "$TUN_DEMUX_CONF" && -f "$TUN_DEMUX_UNIT" ]]; }
+tun_udpreq_on() { [[ -f "$TUN_UDPREQ_ENABLED" && -x "$TUN_UDPREQ_BIN" ]]; }
+
+# Terminal rows for the active extra methods. Arg: ssh|vless|vmess|trojan
+tun_print_cli() {
+  local scope="${1:-ssh}" ns pub label
+  ns=$(tun_ns "$scope")
+  pub=$(tun_slowdns_pub)
+  label="DNSTT NS"
+  [[ "$scope" == "ssh" ]] && label="SlowDNS NS"
+
+  if [[ -n "$ns" && -n "$pub" ]]; then
+    ui_rule
+    ui_kv "$label" "$ns"
+    ui_kv "DNSTT Key" "$pub"
+    ui_kv "DNSTT Port" "53 (UDP)"
+  fi
+  if tun_udpreq_on; then
+    ui_rule
+    ui_kv "UDP Request" "${TUN_UDPREQ_PORT} (UDP)"
+    ui_kv "UDPRq Auth" "SSH account"
+  fi
+}
+
 # ---- SHARED DISPLAY HELPERS ----
 # Full SSH account detail to the terminal. Args: user pass ip_disp exp_disp [quota_disp] [title]
 ssh_print_cli() {
@@ -423,15 +474,7 @@ ssh_print_cli() {
   ui_kv "Squid"     "3128"
   ui_kv "BadVPN"    "7300 (UDPGW)"
   ui_kv "OpenVPN"   "1194 (TCP/UDP)"
-  if [[ -s /etc/slowdns/server.pub && -s /etc/slowdns/nameserver ]]; then
-    local dns_ns; dns_ns=$(cat /etc/slowdns/nameserver 2>/dev/null | tr -d '\r\n')
-    local dns_pub; dns_pub=$(cat /etc/slowdns/server.pub 2>/dev/null | tr -d '\r\n')
-    if [[ -n "$dns_ns" && -n "$dns_pub" ]]; then
-      ui_rule
-      ui_kv "SlowDNS NS"  "$dns_ns"
-      ui_kv "SlowDNS Pub" "$dns_pub"
-    fi
-  fi
+  tun_print_cli ssh
   ui_rule
   echo -e " ${WHITE}Config HTTP Custom :${NC}"
   echo -e " ${GREEN}${d}:1-65535@${user}:${pass}${NC}"
@@ -459,15 +502,15 @@ ssh_tg_text() {
   fi
   local d; d=$(get_domain); local sip; sip=$(get_ip)
   local slowdns_tg=""
-  if [[ -s /etc/slowdns/server.pub && -s /etc/slowdns/nameserver ]]; then
-    local dns_ns dns_pub
-    dns_ns=$(cat /etc/slowdns/nameserver 2>/dev/null | tr -d '\r\n')
-    dns_pub=$(cat /etc/slowdns/server.pub 2>/dev/null | tr -d '\r\n')
-    if [[ -n "$dns_ns" && -n "$dns_pub" ]]; then
-      dns_ns=$(html_escape "$dns_ns")
-      dns_pub=$(html_escape "$dns_pub")
-      slowdns_tg=$(printf "\n<b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>\n<b>SlowDNS (DNSTT) :</b>\n<b>Nameserver :</b> <code>%s</code>\n<b>Public Key :</b> <code>%s</code>" "$dns_ns" "$dns_pub")
-    fi
+  local dns_ns dns_pub
+  dns_ns=$(tun_ns ssh)
+  dns_pub=$(tun_slowdns_pub)
+  if [[ -n "$dns_ns" && -n "$dns_pub" ]]; then
+    slowdns_tg=$(printf "\n<b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>\n<b>SlowDNS (DNSTT) :</b>\n<b>Nameserver :</b> <code>%s</code>\n<b>Public Key :</b> <code>%s</code>" \
+      "$(html_escape "$dns_ns")" "$(html_escape "$dns_pub")")
+  fi
+  if tun_udpreq_on; then
+    slowdns_tg+=$(printf "\n<b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>\n<b>UDP Request :</b>\n<b>Port :</b> <code>%s (UDP)</code>\n<b>Auth :</b> <code>SSH account</code>" "$TUN_UDPREQ_PORT")
   fi
   cat <<EOF
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
@@ -511,6 +554,17 @@ _vmess_link() {
     | base64 -w 0 | sed 's/^/vmess:\/\//'
 }
 
+# Telegram HTML block with the DNSTT (SlowDNS) method for an xray protocol.
+# Empty when the bridge is not deployed for that protocol.
+xray_dnstt_tg() {
+  local proto="$1" ns pub
+  ns=$(tun_ns "$proto")
+  pub=$(tun_slowdns_pub)
+  [[ -z "$ns" || -z "$pub" ]] && return 0
+  printf '\n<b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>\n<b>DNSTT %s :</b>\n<b>Nameserver :</b> <code>%s</code>\n<b>Public Key :</b> <code>%s</code>\n<b>Port       :</b> <code>53 (UDP)</code>' \
+    "${proto^^}" "$(html_escape "$ns")" "$(html_escape "$pub")"
+}
+
 # Telegram HTML message for an xray account (vless/vmess/trojan). Every dynamic
 # value is HTML-escaped (Telegram HTML parse_mode needs &,<,> escaped; raw '&'
 # in vless/trojan links was causing the API to reject the message).
@@ -521,6 +575,8 @@ xray_tg_text() {
   eu=$(html_escape "$user");       ed=$(html_escape "$domain")
   es=$(html_escape "$secret");     eq=$(html_escape "$quota_disp")
   ei=$(html_escape "$ip_disp");    ex=$(html_escape "$exp_disp")
+  local dnstt_tg
+  dnstt_tg=$(xray_dnstt_tg "$proto")
 
   case "$proto" in
     vless)
@@ -547,7 +603,7 @@ xray_tg_text() {
 <code>${link1}</code>
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
 <b>Link HTTP :</b>
-<code>${link2}</code>
+<code>${link2}</code>${dnstt_tg}
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
 EOF
       ;;
@@ -575,7 +631,7 @@ EOF
 <code>${link1}</code>
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
 <b>Link HTTP :</b>
-<code>${link2}</code>
+<code>${link2}</code>${dnstt_tg}
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
 EOF
       ;;
@@ -597,7 +653,7 @@ EOF
 <b>Expired   :</b> <code>${ex}</code>
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
 <b>Link TLS  :</b>
-<code>${link1}</code>
+<code>${link1}</code>${dnstt_tg}
 <b>━━━━━━━━━━━━━━━━━━━━━━━━━━━</b>
 EOF
       ;;

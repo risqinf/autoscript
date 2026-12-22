@@ -1,6 +1,6 @@
 # Autoscript VPN
 
-> Version: **5.6.1** (Enterprise Release — EL9 & EL10) — see [CHANGELOG.md](CHANGELOG.md).
+> Version: **5.7.0** (Enterprise Release — EL9 & EL10) — see [CHANGELOG.md](CHANGELOG.md).
 
 AutoScript VPN & Tunneling Management System, engineered and extremized for **Enterprise Linux 9 & 10** (**Rocky Linux 9–10**, **RHEL 9–10**, **AlmaLinux 9–10**, **Oracle Linux 9–10**).
 
@@ -8,7 +8,7 @@ Enterprise-grade multi-protocol tunneling platform supporting **SSH All-Protocol
 
 ---
 
-## Key Features (v5.6.1)
+## Key Features (v5.7.0)
 
 - **SmartDNS / RDNS Split Routing & Transparent Traffic Engine**: Integrated transparent decision node routing (`menu-rdns` & `rdns-manager`) that routes chosen country domains (such as `.my` TLDs, Malaysian/Indonesian banking, and streaming OTT) through mTLS Yamux stealth tunnels to exit nodes while automatically streaming heavy video chunks direct (`cdn_direct: true`), preserving >99% bandwidth.
 - **Safe Non-Destructive Update Engine**: Updates menus, libraries, helpers, systemd templates, and presets without ever modifying or overwriting existing user databases (`*.sqlite`) or custom JSON configurations (`config.json`, `rules.json`).

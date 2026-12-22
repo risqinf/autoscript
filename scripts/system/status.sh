@@ -21,6 +21,11 @@ ROWS=(
   "openvpn-server@server-tcp-1194|OpenVPN TCP|1194"
   "noobzvpns|NoobzVPN Daemon|8585*"
   "slowdns|SlowDNS (DNSTT)|53, 5300"
+  "dnstt-demux|DNSTT QNAME Router|53*"
+  "slowdns-vless|SlowDNS Xray VLESS|5301*"
+  "slowdns-vmess|SlowDNS Xray VMESS|5302*"
+  "slowdns-trojan|SlowDNS Xray Trojan|5303*"
+  "udp-request|UDP Request (SocksIP)|36712*"
   "api-server|API Server|9000*"
   "vnstat|vnStat (bandwidth)|-"
   "rsyslog|rsyslog (secure)|-"
@@ -75,7 +80,7 @@ show_status() {
     # Hide optional maintenance units that were never installed (reduce noise).
     if ! unit_installed "$unit"; then
       case "$unit" in
-        quota*|limit-ip-*|autoexpire*|backup*|fixlog*|slowdns*|noobzvpns*|zram-*|dnsmasq-*) continue ;;
+        quota*|limit-ip-*|autoexpire*|backup*|fixlog*|slowdns*|dnstt-demux*|udp-request*|noobzvpns*|zram-*|dnsmasq-*) continue ;;
       esac
     fi
     ((i++))

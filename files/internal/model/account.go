@@ -276,24 +276,26 @@ type ConfigLink struct {
 
 // PortInfo represents available ports for protocols on the server.
 type PortInfo struct {
-	OpenSSH    string `json:"openssh,omitempty"`
-	Dropbear   string `json:"dropbear,omitempty"`
-	SSHSSL     string `json:"ssh_ssl,omitempty"`
-	SSH        string `json:"ssh,omitempty"`
-	WSHTTP     string `json:"ws_http,omitempty"`
-	WSTLS      string `json:"ws_tls,omitempty"`
-	BadVPN     string `json:"badvpn,omitempty"`
-	OpenVPNTCP string `json:"openvpn_tcp,omitempty"`
-	OpenVPNUDP string `json:"openvpn_udp,omitempty"`
-	SquidProxy string `json:"squid_proxy,omitempty"`
-	SlowDNS    string `json:"slowdns,omitempty"`
-	HUHTTP     string `json:"hu_http,omitempty"`
-	HUTLS      string `json:"hu_tls,omitempty"`
-	XHTTPHTTP  string `json:"xhttp_http,omitempty"`
-	XHTTPTLS   string `json:"xhttp_tls,omitempty"`
-	GRPCTLS    string `json:"grpc_tls,omitempty"`
-	NoobzTCP   string `json:"noobz_tcp,omitempty"`
-	NoobzWS    string `json:"noobz_ws,omitempty"`
+	OpenSSH     string `json:"openssh,omitempty"`
+	Dropbear    string `json:"dropbear,omitempty"`
+	SSHSSL      string `json:"ssh_ssl,omitempty"`
+	SSH         string `json:"ssh,omitempty"`
+	WSHTTP      string `json:"ws_http,omitempty"`
+	WSTLS       string `json:"ws_tls,omitempty"`
+	BadVPN      string `json:"badvpn,omitempty"`
+	OpenVPNTCP  string `json:"openvpn_tcp,omitempty"`
+	OpenVPNUDP  string `json:"openvpn_udp,omitempty"`
+	SquidProxy  string `json:"squid_proxy,omitempty"`
+	SlowDNS     string `json:"slowdns,omitempty"`
+	SlowDNSXray string `json:"slowdns_xray,omitempty"`
+	UDPRequest  string `json:"udp_request,omitempty"`
+	HUHTTP      string `json:"hu_http,omitempty"`
+	HUTLS       string `json:"hu_tls,omitempty"`
+	XHTTPHTTP   string `json:"xhttp_http,omitempty"`
+	XHTTPTLS    string `json:"xhttp_tls,omitempty"`
+	GRPCTLS     string `json:"grpc_tls,omitempty"`
+	NoobzTCP    string `json:"noobz_tcp,omitempty"`
+	NoobzWS     string `json:"noobz_ws,omitempty"`
 }
 
 // SlowDNSDetail represents SlowDNS configuration details for accounts.
@@ -301,6 +303,10 @@ type SlowDNSDetail struct {
 	Nameserver string `json:"nameserver,omitempty"`
 	PublicKey  string `json:"public_key,omitempty"`
 	Port       string `json:"port,omitempty"`
+	// Per-protocol DNSTT nameservers for Xray accounts (vless/vmess/trojan).
+	Xray map[string]string `json:"xray,omitempty"`
+	// UDP Request (SocksIP) tunnel, authenticated with the SSH account.
+	UDPRequestPort string `json:"udp_request_port,omitempty"`
 }
 
 // SlowDNSStatus represents SlowDNS system service status and configuration.
@@ -310,6 +316,12 @@ type SlowDNSStatus struct {
 	PublicKey  string `json:"public_key,omitempty"`
 	Port       string `json:"port"`
 	Target     string `json:"target"`
+	// Xray DNSTT bridge: :53 QNAME router + per-protocol nameservers.
+	DemuxStatus string            `json:"demux_status,omitempty"`
+	Xray        map[string]string `json:"xray,omitempty"`
+	// UDP Request (SocksIP) engine, OFF by default.
+	UDPRequestStatus string `json:"udp_request_status,omitempty"`
+	UDPRequestPort   string `json:"udp_request_port,omitempty"`
 }
 
 // AccountDisplay represents the full account display with ports and config.

@@ -30,6 +30,15 @@ menu_slowdns() {
   ui_kv "Public Key" "$pub"
   ui_kv "Port" "53 / 5300 UDP"
   ui_kv "Target" "Dropbear SSH (127.0.0.1:109)"
+  if [[ -f /etc/slowdns/xray/demux.json ]]; then
+    ui_rule
+    ui_kv "Xray DNSTT" "ON (VLESS/VMESS/Trojan)"
+    for proto in vless vmess trojan; do
+      local xns
+      xns=$(cat "/etc/slowdns/xray/${proto}.ns" 2>/dev/null)
+      ui_kv "Xray ${proto^^}" "${xns:-unset}"
+    done
+  fi
   ui_rule
 
   ui_opt 1 "Start / Restart SlowDNS"
@@ -39,11 +48,14 @@ menu_slowdns() {
   ui_opt 5 "Switch SlowDNS Core (ePro Dev / Build Sendiri)"
   ui_opt 6 "Install / Reinstall SlowDNS"
   ui_opt 7 "Uninstall SlowDNS"
+  ui_opt 8 "Enable / Configure Xray DNSTT (VLESS/VMESS/Trojan)"
+  ui_opt 9 "Disable Xray DNSTT Bridges"
+  ui_opt 10 "Xray DNSTT Information"
   ui_rule
   ui_opt 0 "Back to SSH Menu"
   ui_foot
 
-  echo -ne "   ${CYAN}Select menu [0-7] : ${NC}"
+  echo -ne "   ${CYAN}Select menu [0-10] : ${NC}"
   read -r opt
   case "$opt" in
     1)
@@ -95,6 +107,27 @@ menu_slowdns() {
       read -rp " Press Enter to continue..."
       menu_slowdns
       ;;
+    8)
+      clear
+      slowdns xray-enable
+      echo ""
+      read -rp " Press Enter to continue..."
+      menu_slowdns
+      ;;
+    9)
+      clear
+      slowdns xray-disable
+      echo ""
+      read -rp " Press Enter to continue..."
+      menu_slowdns
+      ;;
+    10)
+      clear
+      slowdns xray-info
+      echo ""
+      read -rp " Press Enter to continue..."
+      menu_slowdns
+      ;;
     0|x|X)
       if command -v menu-ssh &>/dev/null; then
         menu-ssh
@@ -107,7 +140,7 @@ menu_slowdns() {
       fi
       ;;
     *)
-      echo -e "   ${RED}[!] Invalid option. Please select [0-7].${NC}"
+      echo -e "   ${RED}[!] Invalid option. Please select [0-10].${NC}"
       sleep 1
       menu_slowdns
       ;;
