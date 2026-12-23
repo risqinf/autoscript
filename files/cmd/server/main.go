@@ -24,7 +24,7 @@ import (
 )
 
 // Version is injected at build time via -ldflags "-X main.Version=v5.6.3".
-var Version = "v5.7.0"
+var Version = "v5.7.1"
 
 func main() {
 	showVersion := flag.Bool("version", false, "Print version and exit")

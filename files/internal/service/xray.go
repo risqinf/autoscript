@@ -62,6 +62,47 @@ func (s *xrayService) GetServerPorts() model.PortInfo {
 	}
 }
 
+// slowDNSXrayInfo returns the per-protocol DNSTT nameserver and the shared
+// public key of an Xray DNS-tunnel bridge (empty when it is not deployed).
+func slowDNSXrayInfo(protocol string) (string, string) {
+	nsBytes, err := os.ReadFile("/etc/slowdns/xray/" + protocol + ".ns")
+	if err != nil {
+		return "", ""
+	}
+	pubBytes, err := os.ReadFile("/etc/slowdns/server.pub")
+	if err != nil {
+		return "", ""
+	}
+	ns := strings.TrimSpace(string(nsBytes))
+	pub := strings.TrimSpace(string(pubBytes))
+	if ns == "" || pub == "" {
+		return "", ""
+	}
+	return ns, pub
+}
+
+// withDNSTT attaches DNSTT details to a transport map when the protocol's DNS
+// tunnel bridge is deployed, so clients and resellers can build the tunnel.
+func withDNSTT(protocol string, transports map[string]string) map[string]string {
+	ns, pub := slowDNSXrayInfo(protocol)
+	if ns == "" {
+		return transports
+	}
+	transports["dnstt_nameserver"] = ns
+	transports["dnstt_public_key"] = pub
+	transports["dnstt_port"] = "53 UDP"
+	return transports
+}
+
+// udpRequestPort returns the UDP Request (SocksIP) port while the optional
+// engine is enabled, otherwise an empty string.
+func udpRequestPort() string {
+	if _, err := os.Stat("/etc/udp-request/enabled"); err != nil {
+		return ""
+	}
+	return "36712"
+}
+
 // GetConfigLink generates all connection links, payloads, and port details for the given protocol.
 func (s *xrayService) GetConfigLink(ctx context.Context, protocol, username, secret, domain string) (*model.ConfigLink, error) {
 	if domain == "" || domain == "localhost" {
@@ -112,7 +153,7 @@ func (s *xrayService) getVLESSLink(username, secret, domain string) *model.Confi
 		Link:     wsTLS,
 		Remark:   wsNTLS,
 		Ports:    &ports,
-		Transports: map[string]string{
+		Transports: withDNSTT("vless", map[string]string{
 			"ws_tls":     wsTLS,
 			"ws_ntls":    wsNTLS,
 			"hu_tls":     huTLS,
@@ -120,7 +161,7 @@ func (s *xrayService) getVLESSLink(username, secret, domain string) *model.Confi
 			"xhttp_tls":  xhttpTLS,
 			"xhttp_ntls": xhttpNTLS,
 			"grpc_tls":   grpcTLS,
-		},
+		}),
 	}
 }
 
@@ -161,7 +202,7 @@ func (s *xrayService) getVMESSLink(username, secret, domain string) *model.Confi
 		Link:     wsTLS,
 		Remark:   wsNTLS,
 		Ports:    &ports,
-		Transports: map[string]string{
+		Transports: withDNSTT("vmess", map[string]string{
 			"ws_tls":     wsTLS,
 			"ws_ntls":    wsNTLS,
 			"hu_tls":     huTLS,
@@ -169,7 +210,7 @@ func (s *xrayService) getVMESSLink(username, secret, domain string) *model.Confi
 			"xhttp_tls":  xhttpTLS,
 			"xhttp_ntls": xhttpNTLS,
 			"grpc_tls":   grpcTLS,
-		},
+		}),
 	}
 }
 
@@ -190,12 +231,12 @@ func (s *xrayService) getTrojanLink(username, secret, domain string) *model.Conf
 		Link:     wsTLS,
 		Remark:   huTLS,
 		Ports:    &ports,
-		Transports: map[string]string{
+		Transports: withDNSTT("trojan", map[string]string{
 			"ws_tls":    wsTLS,
 			"hu_tls":    huTLS,
 			"xhttp_tls": xhttpTLS,
 			"grpc_tls":  grpcTLS,
-		},
+		}),
 	}
 }
 
@@ -224,6 +265,9 @@ func (s *xrayService) getSSHLink(username, password, domain string) *model.Confi
 				transports["slowdns_port"] = "53, 5300 UDP"
 			}
 		}
+	}
+	if p := udpRequestPort(); p != "" {
+		transports["udp_request_port"] = p
 	}
 
 	ports := s.GetServerPorts()

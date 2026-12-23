@@ -1,4 +1,4 @@
-# Autoscript VPN Enterprise API Server (`v5.7.0`)
+# Autoscript VPN Enterprise API Server (`v5.7.1`)
 
 Zero-downtime, high-concurrency, security-hardened Go RESTful API daemon for Autoscript VPN on **Enterprise Linux 9 & 10** (**Rocky Linux 9–10**, **RHEL 9–10**, **AlmaLinux 9–10**, **Oracle Linux 9–10**).
 

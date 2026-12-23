@@ -1,6 +1,6 @@
 # Autoscript VPN
 
-> Version: **5.7.0** (Enterprise Release — EL9 & EL10) — see [CHANGELOG.md](CHANGELOG.md).
+> Version: **5.7.1** (Enterprise Release — EL9 & EL10) — see [CHANGELOG.md](CHANGELOG.md).
 
 AutoScript VPN & Tunneling Management System, engineered and extremized for **Enterprise Linux 9 & 10** (**Rocky Linux 9–10**, **RHEL 9–10**, **AlmaLinux 9–10**, **Oracle Linux 9–10**).
 

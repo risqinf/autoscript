@@ -171,7 +171,7 @@ IPVPS=$(curl -s --max-time 3 ifconfig.me 2>/dev/null || echo "N/A")
 
 
 # --- MAIN MENU ---
-SCRIPT_VER="5.7.0"
+SCRIPT_VER="5.7.1"
 if [[ -f /usr/local/sbin/VERSION ]]; then
   SCRIPT_VER=$(tr -d '[:space:]' < /usr/local/sbin/VERSION)
 fi

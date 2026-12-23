@@ -3,12 +3,12 @@
 # Project: Autoscript VPN by risqinf
 # Description: AutoScript VPN & Tunneling Management System
 # Supported OS: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10
-# Version: 5.7.0
+# Version: 5.7.1
 # License: Apache License 2.0 (see LICENSE file)
 # Repository: https://github.com/risqinf/autoscript
 # ========================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
-AS_VERSION="5.7.0"
+AS_VERSION="5.7.1"
 # --- Color Definitions ---
 NC='\033[0m'
 RED='\033[0;31m'

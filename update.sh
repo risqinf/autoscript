@@ -51,7 +51,7 @@ LATEST_VER_URL="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${R
 # Fetch latest available version realtime from GitHub
 LATEST_VER=$(curl -sSL --connect-timeout 4 --max-time 6 "$LATEST_VER_URL" 2>/dev/null | tr -d '[:space:]' || echo "")
 if [[ -z "$LATEST_VER" ]]; then
-  LATEST_VER="5.7.0"
+  LATEST_VER="5.7.1"
 fi
 
 STATUS_BADGE=""
